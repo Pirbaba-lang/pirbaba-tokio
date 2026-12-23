@@ -319,7 +319,7 @@ ekshathe kaj cancel_notify_scenario(cell: songkhya) -> songkhya {
   dhoro aborted: songkhya = tokio_abort(t1);
   dhoro z: songkhya = opekkha tokio_sleep(15);
   dhoro n: songkhya = tokio_notify_one(cell);
-  ferot opekkha tokio_timeout(100, t2);
+  ferot opekkha tokio_timeout_task(100, t2);
 }
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;

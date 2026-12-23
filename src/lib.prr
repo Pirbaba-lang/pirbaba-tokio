@@ -1135,6 +1135,13 @@ ekshathe kaj tk_timeout_arm_flag(ms: songkhya, cell: songkhya) -> songkhya {
 kaj tokio_timeout_with_elapsed(ms: songkhya, fut: Bhabishyat<songkhya>, cell: songkhya) -> Bhabishyat<songkhya> {
   ferot bachai2(fut, tk_timeout_arm_flag(ms, cell));
 }
+// Task form (Step 4): bachai2 mixes Future/Task arms,
+// but the Future-typed tokio_timeout cannot take a
+// KajDol — timeout over a spawned task needs its own
+// entry point (TK1-adjacent).
+kaj tokio_timeout_task(ms: songkhya, task: KajDol<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai2(task, tk_timeout_arm(ms));
+}
 
 // ---- raw fd helpers (Linux x86-64 syscalls, TK7) ----
 kaj tk_sys6(nr: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya, e: songkhya, f: songkhya) -> songkhya {
