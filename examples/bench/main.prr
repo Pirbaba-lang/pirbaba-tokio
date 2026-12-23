@@ -1,0 +1,172 @@
+byabohar alloc;
+byabohar io;
+byabohar tokio;
+// Bench harness (Step 9): same workloads as the real-
+// Tokio oracle bench mode (tools/oracle bench arg).
+// Prints BENCH <name> <ops> <elapsed_ms> <checksum>;
+// CI (scripts/bench_compare.sh) asserts checksums match
+// the oracle and prints honest ratios. Timing is ms
+// resolution only (TK5) — small numbers are noise, see
+// docs/BENCH.md. NOT a perf claim beyond these runs.
+kaj bench_line(name: &lekha, ops: songkhya, elapsed: songkhya, checksum: songkhya) -> songkhya {
+  dhoro a: songkhya = chhapao("BENCH ");
+  dhoro b: songkhya = chhapao(name);
+  dhoro c: songkhya = chhapao(" ");
+  dhoro d: songkhya = songkhya_chhapao(ops);
+  dhoro e: songkhya = chhapao(" ");
+  dhoro f: songkhya = songkhya_chhapao(elapsed);
+  dhoro g: songkhya = chhapao(" ");
+  dhoro h: songkhya = songkhya_chhapao(checksum);
+  dhoro i: songkhya = chhapao_line("");
+  ferot checksum;
+}
+
+ekshathe kaj bench_spawn_task(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  ferot opekkha tokio_mpsc_send(cell, v);
+}
+ekshathe kaj bench_spawn_yield(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(bench_spawn_task(cell, i)));
+    i = i + 1;
+  }
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano got: songkhya = 0;
+  jotokkhon got < n {
+    sum = sum + opekkha tokio_mpsc_recv(cell);
+    got = got + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj bench_yield_loop(n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro y: songkhya = opekkha tokio_yield_now();
+    i = i + 1;
+  }
+  ferot i;
+}
+ekshathe kaj bench_mpsc_produce(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro ok: songkhya = opekkha tokio_mpsc_send(cell, i);
+    i = i + 1;
+  }
+  ferot tokio_mpsc_sender_drop(cell);
+}
+ekshathe kaj bench_mpsc_consume(cell: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_mpsc_recv(cell);
+    jodi v == -1 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj bench_tcp_echo_server(listener: songkhya, n: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_accept(listener);
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
+    dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, v + 1);
+    i = i + 1;
+  }
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot i;
+}
+ekshathe kaj bench_tcp_echo_client(port: songkhya, n: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, i % 200);
+    sum = sum + opekkha tokio_tcp_read_byte(stream);
+    i = i + 1;
+  }
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot sum;
+}
+ekshathe kaj bench_tcp_buf_server(listener: songkhya, rounds: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_accept(listener);
+  dhoro buf: songkhya = tokio_io_buf_new(64);
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < rounds {
+    dhoro cleared: songkhya = tokio_io_buf_clear(buf);
+    dhoro target: songkhya = tokio_io_buf_set_target(buf, 64);
+    dhoro got: songkhya = opekkha tokio_io_read_exact_buf(TOKIO_IO_TCP, stream, buf);
+    dhoro sent: songkhya = opekkha tokio_io_write_all_buf(TOKIO_IO_TCP, stream, buf);
+    i = i + 1;
+  }
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot i;
+}
+ekshathe kaj bench_tcp_buf_client(port: songkhya, rounds: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
+  dhoro buf: songkhya = tokio_io_buf_new(64);
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < rounds {
+    dhoro cleared: songkhya = tokio_io_buf_clear(buf);
+    dhoro bodlano j: songkhya = 1;
+    jotokkhon j <= 64 {
+      dhoro p: songkhya = tokio_io_buf_push_byte(buf, j);
+      j = j + 1;
+    }
+    dhoro sent: songkhya = opekkha tokio_io_write_all_buf(TOKIO_IO_TCP, stream, buf);
+    dhoro cleared2: songkhya = tokio_io_buf_clear(buf);
+    dhoro target: songkhya = tokio_io_buf_set_target(buf, 64);
+    dhoro got: songkhya = opekkha tokio_io_read_exact_buf(TOKIO_IO_TCP, stream, buf);
+    sum = sum + tokio_io_buf_sum(buf);
+    i = i + 1;
+  }
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot sum;
+}
+ekshathe kaj bench_timer(n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro z: songkhya = opekkha tokio_sleep(1);
+    i = i + 1;
+  }
+  ferot i;
+}
+
+kaj mul() -> songkhya {
+  dhoro t0: songkhya = tokio_instant_now_ms();
+  dhoro spawn_cell: songkhya = tokio_mpsc_new(64);
+  dhoro spawn_sum: songkhya = tokio_block_on(bench_spawn_yield(spawn_cell, 2000));
+  dhoro l1: songkhya = bench_line("spawn_yield", 2000, tokio_elapsed_ms(t0), spawn_sum);
+
+  dhoro t1: songkhya = tokio_instant_now_ms();
+  dhoro yield_n: songkhya = tokio_block_on(bench_yield_loop(20000));
+  dhoro l2: songkhya = bench_line("yield_loop", 20000, tokio_elapsed_ms(t1), yield_n);
+
+  dhoro t2: songkhya = tokio_instant_now_ms();
+  dhoro mpsc_cell: songkhya = tokio_mpsc_new(64);
+  dhoro prod: KajDol<songkhya> = tokio_spawn(bench_mpsc_produce(mpsc_cell, 20000));
+  dhoro mpsc_sum: songkhya = tokio_block_on(bench_mpsc_consume(mpsc_cell));
+  dhoro prod_v: songkhya = tokio_block_on_task(prod);
+  dhoro l3: songkhya = bench_line("mpsc_throughput", 20000, tokio_elapsed_ms(t2), mpsc_sum);
+
+  dhoro listener1: songkhya = tokio_tcp_bind(0);
+  dhoro server1: KajDol<songkhya> = tokio_spawn(bench_tcp_echo_server(listener1, 300));
+  dhoro t3: songkhya = tokio_instant_now_ms();
+  dhoro echo_sum: songkhya = tokio_block_on(bench_tcp_echo_client(tokio_tcp_local_port(listener1), 300));
+  dhoro server1_v: songkhya = tokio_block_on_task(server1);
+  dhoro l4: songkhya = bench_line("tcp_echo_byte", 300, tokio_elapsed_ms(t3), echo_sum);
+  dhoro lc1: songkhya = tokio_tcp_listener_close(listener1);
+
+  dhoro listener2: songkhya = tokio_tcp_bind(0);
+  dhoro server2: KajDol<songkhya> = tokio_spawn(bench_tcp_buf_server(listener2, 100));
+  dhoro t4: songkhya = tokio_instant_now_ms();
+  dhoro buf_sum: songkhya = tokio_block_on(bench_tcp_buf_client(tokio_tcp_local_port(listener2), 100));
+  dhoro server2_v: songkhya = tokio_block_on_task(server2);
+  dhoro l5: songkhya = bench_line("tcp_echo_buf", 6400, tokio_elapsed_ms(t4), buf_sum);
+  dhoro lc2: songkhya = tokio_tcp_listener_close(listener2);
+
+  dhoro t5: songkhya = tokio_instant_now_ms();
+  dhoro timer_n: songkhya = tokio_block_on(bench_timer(50));
+  dhoro l6: songkhya = bench_line("timer_sleep1", 50, tokio_elapsed_ms(t5), timer_n);
+  ferot 0;
+}

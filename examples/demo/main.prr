@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506 dns6=1 spaused=100 line=205 down=42
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506 dns6=1 spaused=100 line=205 down=42 udpopt=8 dirall=1 envrm=522
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -212,6 +212,26 @@ kaj mul() -> songkhya {
   dhoro rw8_down: songkhya = tokio_rwlock_guard_downgrade(rw8_w);
   dhoro down_v: songkhya = tokio_guard_value(rw8_w);
   dhoro rw8_rel: songkhya = tokio_guard_release(rw8_w);
+  dhoro udp9: songkhya = tokio_udp_bind(0);
+  dhoro udp9_bc: songkhya = tokio_udp_set_broadcast(udp9, 1);
+  dhoro udp9_ttl_set: songkhya = tokio_udp_set_ttl(udp9, 7);
+  dhoro udpopt_v: songkhya = tokio_udp_broadcast(udp9) + tokio_udp_ttl(udp9);
+  dhoro udp9_join: songkhya = tokio_udp_join_multicast_v4(udp9, 239, 255, 0, 1, 127, 0, 0, 1);
+  dhoro udp9_leave: songkhya = tokio_udp_leave_multicast_v4(udp9, 239, 255, 0, 1, 127, 0, 0, 1);
+  dhoro udp9_c: songkhya = tokio_udp_close(udp9);
+  dhoro dir9_rm0: songkhya = tokio_fs_remove_dir_all("tokio-demo-step9");
+  dhoro dirall_v: songkhya = tokio_fs_create_dir_all("tokio-demo-step9/a/b");
+  dhoro dir9_rm1: songkhya = tokio_fs_remove_dir_all("tokio-demo-step9");
+  dhoro cmd9: songkhya = tokio_command_new("/bin/sh");
+  dhoro cmd9_a1: songkhya = tokio_command_arg(cmd9, "-c");
+  dhoro cmd9_a2: songkhya = tokio_command_arg(cmd9, "echo ${TK9_X:-gone} ${TK9_Y}");
+  dhoro cmd9_env: songkhya = tokio_command_env(cmd9, "TK9_X=42");
+  dhoro cmd9_rm: songkhya = tokio_command_env_remove(cmd9, "TK9_X");
+  dhoro cmd9_env2: songkhya = tokio_command_env(cmd9, "TK9_Y=7");
+  dhoro cmd9_pipe: songkhya = tokio_command_stdout_piped(cmd9);
+  dhoro child9: songkhya = tokio_command_spawn(cmd9);
+  dhoro envrm_v: songkhya = tokio_block_on(echo_sum(child9));
+  dhoro child9_exit: songkhya = tokio_block_on(tokio_child_wait(child9));
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -254,6 +274,12 @@ kaj mul() -> songkhya {
   dhoro ao: songkhya = songkhya_chhapao(line_v);
   dhoro ap: songkhya = chhapao(" down=");
   dhoro aq: songkhya = songkhya_chhapao(down_v);
+  dhoro ar: songkhya = chhapao(" udpopt=");
+  dhoro as9: songkhya = songkhya_chhapao(udpopt_v);
+  dhoro at: songkhya = chhapao(" dirall=");
+  dhoro au: songkhya = songkhya_chhapao(dirall_v);
+  dhoro av: songkhya = chhapao(" envrm=");
+  dhoro aw: songkhya = songkhya_chhapao(envrm_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

@@ -75,3 +75,16 @@ jobs:
           ORACLE: tools/oracle/target/release/tokio-oracle
           CASES: tests/cases/tokio-cases
         run: sh scripts/oracle_compare.sh
+      - name: Build Pirbaba bench
+        run: |
+          export PIRBABA_HOME=$(dirname "$PIRBABA_BIN")
+          cd examples/bench
+          rm -rf vendor pirbaba.lock
+          "$PIRBABA_BIN" fetch
+          "$PIRBABA_BIN" build
+          ls -l bench
+      - name: Bench compare (same workloads, real Tokio)
+        env:
+          ORACLE: tools/oracle/target/release/tokio-oracle
+          BENCH: examples/bench/bench
+        run: sh scripts/bench_compare.sh

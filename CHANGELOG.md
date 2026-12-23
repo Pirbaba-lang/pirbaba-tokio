@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.9.0 — Step 9: UDP options/multicast + custom_flags/dir_all + env_remove/uid/gid + bench/stress (2026-12-23)
+
+- net: `UdpSocket` options — broadcast, TTL,
+  multicast TTL/loop/interface, join/leave multicast
+  v4 (loopback interface, oracle-checked), recv/send
+  buffer sizes + reuse addr/port (fd-level; Tokio
+  exposes buffer/reuse via socket2, not UdpSocket),
+  `bind_any` wildcard bind. Multicast datagram
+  delivery is not asserted (kernel/route dependent).
+- fs: `OpenOptions` `custom_flags` unix ext (OR-ed
+  into open flags; O_TRUNC effect oracle-checked),
+  `create_dir_all` (prefix mkdir, existing-dir ok) +
+  `remove_dir_all` (recursive, lstat symlink-safe,
+  re-reads large dirs), sync + async forms,
+  oracle-checked nested create/remove.
+- process: `env_remove` (deletes stored pair, records
+  key, oracle-checked output) + `uid`/`gid` builders
+  applied in the forked child (setgid then setuid;
+  own-id spawn oracle-checked via `id -u`/`id -g`).
+  No inherited environment exists to remove from
+  (TK12 divergence kept).
+- bench: `examples/bench` + oracle bench mode, same
+  workloads (spawn/yield, yield loop, mpsc throughput,
+  TCP echo byte vs buffer, timer), checksums asserted
+  equal in CI, ratios printed per run in
+  docs/BENCH.md with ms-resolution/noise limits — no
+  perf claim beyond the measured run.
+- stress: 200 spawned tasks, 100 mpsc + 50 oneshot
+  channels, 2,000 messages through cap-8 mpsc,
+  50-task mutex contention, all oracle-checked.
+- Step 8 verdict was CI run 51281231311 green,
+  PASS 432/432, oracle 108 exact + 1 divergence.
+
 ## 0.8.0 — Step 8: IPv6 DNS/TcpSocket v6 + fs permissions/metadata + start_paused + downgrade/read_line (2026-12-23)
 
 - net: `lookup_host` IPv6 results (count, first into

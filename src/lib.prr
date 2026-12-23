@@ -1,5 +1,5 @@
 // pirbaba-tokio — a Pirbaba copy/dogfood of tokio-rs/tokio
-// (async runtime), Steps 1-8 core+sync+time+io+process+signal (0.8.0). Independent
+// (async runtime), Steps 1-9 core+sync+time+io+process+signal+udp-options/dir-all/bench (0.9.0). Independent
 // reimplementation for Pirbaba dogfooding; no Rust source
 // copied, not affiliated with the Tokio project. Upstream
 // reference: tokio 1.55.0 @ 5fb19a83 (MIT, Copyright (c)
@@ -2598,8 +2598,12 @@ kaj tokio_unix_writable_now(cell: songkhya) -> songkhya {
 // signal() Some(signo)); try_wait yields -2 while
 // running. kill is SIGKILL (Tokio Child::kill).
 kaj tokio_command_new(program: &lekha) -> songkhya {
-  dhoro cell: songkhya = tk_buf(17);
+  // Step 9 words: 17 env_remove count, 18..21 removed
+  // key ptrs, 22 uid (-1 unset), 23 gid (-1 unset).
+  dhoro cell: songkhya = tk_buf(24);
   onirapod { dhoro a: songkhya = tk_wset(cell, 0, lekha_thikana(program)); }
+  dhoro u: songkhya = tk_wset(cell, 22, -1);
+  dhoro g: songkhya = tk_wset(cell, 23, -1);
   ferot cell;
 }
 kaj tokio_command_arg(cell: songkhya, arg: &lekha) -> songkhya {
@@ -2652,6 +2656,19 @@ kaj tk_child_exec(cell: songkhya, argv: songkhya, envp: songkhya, pipes: songkhy
   jodi tk_w(cell, 15) != 0 {
     jodi tk_sys6(80, tk_w(cell, 15), 0, 0, 0, 0, 0) != 0 {
       dhoro e0: songkhya = tk_sys6(231, 127, 0, 0, 0, 0, 0);
+    }
+  }
+  // Step 9 uid/gid (unix ext): setgid before setuid —
+  // after dropping uid the gid change may be refused.
+  // Failure exits 127 (Tokio: spawn io::Error, TK11).
+  jodi tk_w(cell, 23) >= 0 {
+    jodi tk_sys6(106, tk_w(cell, 23), 0, 0, 0, 0, 0) != 0 {
+      dhoro e1: songkhya = tk_sys6(231, 127, 0, 0, 0, 0, 0);
+    }
+  }
+  jodi tk_w(cell, 22) >= 0 {
+    jodi tk_sys6(105, tk_w(cell, 22), 0, 0, 0, 0, 0) != 0 {
+      dhoro e2: songkhya = tk_sys6(231, 127, 0, 0, 0, 0, 0);
     }
   }
   dhoro r: songkhya = tk_sys6(59, tk_w(cell, 0), argv, envp, 0, 0, 0);
@@ -3789,7 +3806,8 @@ kaj tokio_fs_nokol(from: &lekha, to: &lekha) -> songkhya {
 // append implies write access (std semantics);
 // create_new implies create + O_EXCL.
 kaj tokio_fs_open_options_new() -> songkhya {
-  dhoro cell: songkhya = tk_buf(7);
+  // word 7: custom_flags (Step 9, unix ext).
+  dhoro cell: songkhya = tk_buf(8);
   dhoro a: songkhya = tk_wset(cell, 6, 438);
   ferot cell;
 }
@@ -3832,7 +3850,8 @@ kaj tokio_fs_open_options_flags(opts: songkhya) -> songkhya {
   jodi tk_w(opts, 5) == 1 { flags = flags + 64 + 128; }
   jodi tk_w(opts, 3) == 1 { flags = flags + 512; }
   jodi tk_w(opts, 2) == 1 { flags = flags + 1024; }
-  ferot flags;
+  // Step 9 custom_flags OR-ed in (std unix ext shape).
+  ferot flags | tk_w(opts, 7);
 }
 kaj tk_fs_open_ptr_mode(path_ptr: songkhya, flags: songkhya, mode: songkhya) -> songkhya {
   onirapod {
@@ -5064,4 +5083,464 @@ ekshathe kaj tokio_runtime_ghumo(rt_clock: songkhya, ms: songkhya) -> songkhya {
 }
 কাজ টোকিও_বিল্ডার_থামা_শুরু(b: &বদলানো Builder, flag: সংখ্যা) -> সংখ্যা {
   ফেরত tokio_builder_start_paused(b, flag);
+}
+
+// ============================================================
+// Step 9 (0.9.0): net UdpSocket options (broadcast,
+// multicast join/leave + ttl/loop/interface, TTL,
+// recv/send buffer, reuse addr/port), fs OpenOptions
+// custom_flags + create_dir_all/remove_dir_all,
+// process env_remove + uid/gid builders.
+// Trimmed, honestly: options are fd-level
+// setsockopt/getsockopt on the udp cell (Tokio exposes
+// broadcast/ttl/multicast on UdpSocket; buffer sizes
+// and reuse are socket2/std surface, here fd-level on
+// the same cell — TK7); multicast join/leave is proven
+// on the loopback interface, multicast datagram
+// delivery is NOT asserted (kernel/route dependent);
+// create_dir_all/remove_dir_all walk borrowed path
+// bytes into own buffers (no owned lekha, TK10/TK12),
+// path cap 1000 bytes, remove_dir_all does not follow
+// symlinks (lstat); env_remove deletes a stored pair
+// and records the key (cap 4) — there is no inherited
+// environment to remove from (TK12 divergence kept);
+// uid/gid are applied in the forked child (setgid then
+// setuid), failure exits 127 like other spawn failures
+// (TK11). Bench/stress live in examples/bench + cases,
+// not the library surface.
+// ============================================================
+
+// ---- net::UdpSocket options ----
+// SOL_SOCKET=1: SO_REUSEADDR 2, SO_BROADCAST 6,
+// SO_SNDBUF 7, SO_RCVBUF 8, SO_REUSEPORT 15.
+// IPPROTO_IP=0: IP_TTL 2, IP_MULTICAST_IF 32,
+// IP_MULTICAST_TTL 33, IP_MULTICAST_LOOP 34,
+// IP_ADD_MEMBERSHIP 35, IP_DROP_MEMBERSHIP 36.
+kaj tokio_udp_fd(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_udp_set_broadcast(cell: songkhya, flag: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 1, 6, flag);
+}
+kaj tokio_udp_broadcast(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 1, 6);
+}
+kaj tokio_udp_set_ttl(cell: songkhya, ttl: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 0, 2, ttl);
+}
+kaj tokio_udp_ttl(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 0, 2);
+}
+kaj tokio_udp_set_multicast_ttl(cell: songkhya, ttl: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 0, 33, ttl);
+}
+kaj tokio_udp_multicast_ttl(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 0, 33);
+}
+// Tokio set_multicast_loop_v4 takes bool; the kernel
+// option is a byte but int form is accepted on Linux.
+kaj tokio_udp_set_multicast_loop_v4(cell: songkhya, flag: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 0, 34, flag);
+}
+kaj tokio_udp_multicast_loop_v4(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 0, 34);
+}
+kaj tokio_udp_set_recv_buffer_size(cell: songkhya, n: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 1, 8, n);
+}
+kaj tokio_udp_recv_buffer_size(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 1, 8);
+}
+kaj tokio_udp_set_send_buffer_size(cell: songkhya, n: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 1, 7, n);
+}
+kaj tokio_udp_send_buffer_size(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 1, 7);
+}
+kaj tokio_udp_set_reuse_addr(cell: songkhya, flag: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 1, 2, flag);
+}
+kaj tokio_udp_reuse_addr(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 1, 2);
+}
+kaj tokio_udp_set_reuse_port(cell: songkhya, flag: songkhya) -> songkhya {
+  ferot tk_sock_set_int(tk_w(cell, 0), 1, 15, flag);
+}
+kaj tokio_udp_reuse_port(cell: songkhya) -> songkhya {
+  ferot tk_sock_get_int(tk_w(cell, 0), 1, 15);
+}
+// Packed IPv4 (a*2^24+b*2^16+c*2^8+d) into a 4-byte
+// in_addr at buf+off, network order.
+kaj tk_in_addr_write(buf: songkhya, off: songkhya, packed_ip: songkhya) -> songkhya {
+  dhoro b0: songkhya = tk_byte_set(buf, off, packed_ip / 16777216);
+  dhoro b1: songkhya = tk_byte_set(buf, off + 1, (packed_ip / 65536) % 256);
+  dhoro b2: songkhya = tk_byte_set(buf, off + 2, (packed_ip / 256) % 256);
+  dhoro b3: songkhya = tk_byte_set(buf, off + 3, packed_ip % 256);
+  ferot 1;
+}
+kaj tk_ip_packed(a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+  ferot a * 16777216 + b * 65536 + c * 256 + d;
+}
+// set_multicast_if_v4: outgoing interface by packed IP.
+kaj tokio_udp_set_multicast_if_v4_packed(cell: songkhya, iface_packed: songkhya) -> songkhya {
+  dhoro buf: songkhya = tk_buf(1);
+  dhoro w: songkhya = tk_in_addr_write(buf, 0, iface_packed);
+  jodi tk_sys6(54, tk_w(cell, 0), 0, 32, buf, 4, 0) != 0 { ferot -1; }
+  ferot 1;
+}
+kaj tokio_udp_set_multicast_if_v4(cell: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+  ferot tokio_udp_set_multicast_if_v4_packed(cell, tk_ip_packed(a, b, c, d));
+}
+// join/leave_multicast_v4: ip_mreq { group, interface }.
+// 1 ok, -1 error (Tokio: io::Result<()>).
+kaj tk_udp_multicast_membership(cell: songkhya, group_packed: songkhya, iface_packed: songkhya, opt: songkhya) -> songkhya {
+  dhoro buf: songkhya = tk_buf(1);
+  dhoro w0: songkhya = tk_in_addr_write(buf, 0, group_packed);
+  dhoro w1: songkhya = tk_in_addr_write(buf, 4, iface_packed);
+  jodi tk_sys6(54, tk_w(cell, 0), 0, opt, buf, 8, 0) != 0 { ferot -1; }
+  ferot 1;
+}
+kaj tokio_udp_join_multicast_v4_packed(cell: songkhya, group_packed: songkhya, iface_packed: songkhya) -> songkhya {
+  ferot tk_udp_multicast_membership(cell, group_packed, iface_packed, 35);
+}
+kaj tokio_udp_leave_multicast_v4_packed(cell: songkhya, group_packed: songkhya, iface_packed: songkhya) -> songkhya {
+  ferot tk_udp_multicast_membership(cell, group_packed, iface_packed, 36);
+}
+kaj tokio_udp_join_multicast_v4(cell: songkhya, ga: songkhya, gb: songkhya, gc: songkhya, gd: songkhya, ia: songkhya, ib: songkhya, ic: songkhya, idd: songkhya) -> songkhya {
+  ferot tokio_udp_join_multicast_v4_packed(cell, tk_ip_packed(ga, gb, gc, gd), tk_ip_packed(ia, ib, ic, idd));
+}
+kaj tokio_udp_leave_multicast_v4(cell: songkhya, ga: songkhya, gb: songkhya, gc: songkhya, gd: songkhya, ia: songkhya, ib: songkhya, ic: songkhya, idd: songkhya) -> songkhya {
+  ferot tokio_udp_leave_multicast_v4_packed(cell, tk_ip_packed(ga, gb, gc, gd), tk_ip_packed(ia, ib, ic, idd));
+}
+// Bind to 0.0.0.0:port (multicast receivers bind the
+// wildcard, not loopback). Same cell shape as
+// tokio_udp_bind; reuse options must be set before
+// bind, so this form takes them as flags up front.
+kaj tokio_udp_bind_any(port: songkhya) -> songkhya {
+  dhoro fd: songkhya = tk_sys6(41, 2, 2050, 0, 0, 0, 0);
+  jodi fd < 0 { ferot 0; }
+  dhoro one: songkhya = tk_buf(1);
+  dhoro a: songkhya = tk_wset(one, 0, 1);
+  dhoro so: songkhya = tk_sys6(54, fd, 1, 2, one, 4, 0);
+  dhoro addr: songkhya = tk_sockaddr(port, 0, 0, 0, 0);
+  jodi tk_sys6(49, fd, addr, 16, 0, 0, 0) != 0 {
+    dhoro c0: songkhya = tk_fd_close(fd);
+    ferot 0;
+  }
+  dhoro cell: songkhya = tk_buf(6);
+  dhoro b: songkhya = tk_wset(cell, 0, fd);
+  dhoro d: songkhya = tk_wset(cell, 1, tokio_tcp_local_port_fd(fd));
+  ferot cell;
+}
+
+// ---- fs::OpenOptions custom_flags (unix ext) ----
+// OR-ed into the open flags (see flags() above), e.g.
+// O_NONBLOCK 2048, O_CLOEXEC 524288, O_SYNC 1052672.
+kaj tokio_fs_open_options_custom_flags(opts: songkhya, flags: songkhya) -> songkhya {
+  ferot tk_wset(opts, 7, flags);
+}
+kaj tokio_fs_open_options_custom_flags_value(opts: songkhya) -> songkhya {
+  ferot tk_w(opts, 7);
+}
+
+// ---- fs create_dir_all / remove_dir_all ----
+// Path bytes are copied into an own buffer (cap 1000
+// bytes + NUL); components are mkdir-ed prefix by
+// prefix. 1 ok (already-existing dir is ok, Tokio
+// semantics), 0 failure.
+kaj tk_path_copy(path: &lekha, buf: songkhya) -> songkhya {
+  dhoro bodlano len: songkhya = 0;
+  jotokkhon len < 1000 {
+    dhoro b: songkhya = tk_lekha_byte(path, len);
+    jodi b == 0 { ferot len; }
+    dhoro s: songkhya = tk_byte_set(buf, len, b);
+    len = len + 1;
+  }
+  ferot -1;
+}
+kaj tk_fs_is_dir_ptr(path_ptr: songkhya) -> songkhya {
+  dhoro buf: songkhya = tk_buf(18);
+  jodi tk_sys6(4, path_ptr, buf, 0, 0, 0, 0) != 0 { ferot 0; }
+  dhoro mode: songkhya = tk_w(buf, 3) % 4294967296;
+  jodi (mode / 4096) % 16 == 4 { ferot 1; }
+  ferot 0;
+}
+kaj tk_fs_create_dir_all_ptr(path_ptr: songkhya, len: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i < len {
+    jodi tk_byte_at(path_ptr, i) == 47 {
+      dhoro z: songkhya = tk_byte_set(path_ptr, i, 0);
+      dhoro r: songkhya = tk_sys6(83, path_ptr, 493, 0, 0, 0, 0);
+      dhoro s: songkhya = tk_byte_set(path_ptr, i, 47);
+    }
+    i = i + 1;
+  }
+  dhoro r2: songkhya = tk_sys6(83, path_ptr, 493, 0, 0, 0, 0);
+  ferot tk_fs_is_dir_ptr(path_ptr);
+}
+kaj tokio_fs_create_dir_all(path: &lekha) -> songkhya {
+  dhoro buf: songkhya = tk_buf(128);
+  dhoro len: songkhya = tk_path_copy(path, buf);
+  jodi len <= 0 { ferot 0; }
+  ferot tk_fs_create_dir_all_ptr(buf, len);
+}
+ekshathe kaj tk_fs_create_dir_all_async(path_ptr: songkhya, len: songkhya) -> songkhya {
+  dhoro zy: songkhya = opekkha chharo();
+  ferot tk_fs_create_dir_all_ptr(path_ptr, len);
+}
+kaj tokio_fs_create_dir_all_async(path: &lekha) -> Bhabishyat<songkhya> {
+  dhoro buf: songkhya = tk_buf(128);
+  dhoro len: songkhya = tk_path_copy(path, buf);
+  ferot tk_fs_create_dir_all_async(buf, len);
+}
+// Recursive remove: lstat decides dir vs unlink, so a
+// symlink to a dir is unlinked, never followed.
+// Entries beyond one getdents buffer (8 KiB) are
+// handled by re-reading until the dir is empty.
+// 1 removed, 0 failure (missing path included).
+kaj tk_fs_remove_dir_all_ptr(path_ptr: songkhya, len: songkhya) -> songkhya {
+  dhoro bodlano rounds: songkhya = 0;
+  jotokkhon rounds < 64 {
+    rounds = rounds + 1;
+    dhoro fd: songkhya = tk_sys6(2, path_ptr, 65536, 0, 0, 0, 0);
+    jodi fd < 0 { ferot 0; }
+    dhoro buf: songkhya = tk_buf(1024);
+    dhoro n: songkhya = tk_sys6(217, fd, buf, 8192, 0, 0, 0);
+    dhoro c0: songkhya = tk_fd_close(fd);
+    jodi n < 0 { ferot 0; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano acted: songkhya = 0;
+    jotokkhon pos < n {
+      dhoro reclen: songkhya = tk_byte_at(buf, pos + 16) + tk_byte_at(buf, pos + 17) * 256;
+      jodi reclen <= 0 { pos = n; }
+      jodi reclen > 0 {
+        dhoro bodlano name_len: songkhya = 0;
+        jotokkhon tk_byte_at(buf, pos + 19 + name_len) != 0 {
+          name_len = name_len + 1;
+        }
+        dhoro bodlano skip: songkhya = 0;
+        jodi name_len == 1 {
+          jodi tk_byte_at(buf, pos + 19) == 46 { skip = 1; }
+        }
+        jodi name_len == 2 {
+          jodi tk_byte_at(buf, pos + 19) == 46 {
+            jodi tk_byte_at(buf, pos + 20) == 46 { skip = 1; }
+          }
+        }
+        jodi skip == 0 {
+          jodi len + 1 + name_len < 1000 {
+            dhoro child: songkhya = tk_buf(128);
+            dhoro bodlano ci: songkhya = 0;
+            jotokkhon ci < len {
+              dhoro cs: songkhya = tk_byte_set(child, ci, tk_byte_at(path_ptr, ci));
+              ci = ci + 1;
+            }
+            dhoro slash: songkhya = tk_byte_set(child, len, 47);
+            dhoro bodlano ni: songkhya = 0;
+            jotokkhon ni < name_len {
+              dhoro ns: songkhya = tk_byte_set(child, len + 1 + ni, tk_byte_at(buf, pos + 19 + ni));
+              ni = ni + 1;
+            }
+            dhoro child_len: songkhya = len + 1 + name_len;
+            dhoro stat_buf: songkhya = tk_buf(18);
+            dhoro bodlano is_dir: songkhya = 0;
+            jodi tk_sys6(6, child, stat_buf, 0, 0, 0, 0) == 0 {
+              dhoro mode: songkhya = tk_w(stat_buf, 3) % 4294967296;
+              jodi (mode / 4096) % 16 == 4 { is_dir = 1; }
+            }
+            jodi is_dir == 1 {
+              dhoro rr: songkhya = tk_fs_remove_dir_all_ptr(child, child_len);
+            }
+            jodi is_dir == 0 {
+              dhoro ru: songkhya = tk_sys6(87, child, 0, 0, 0, 0, 0);
+            }
+            acted = acted + 1;
+          }
+        }
+        pos = pos + reclen;
+      }
+    }
+    jodi acted == 0 {
+      jodi tk_sys6(84, path_ptr, 0, 0, 0, 0, 0) == 0 { ferot 1; }
+      ferot 0;
+    }
+  }
+  ferot 0;
+}
+kaj tokio_fs_remove_dir_all(path: &lekha) -> songkhya {
+  dhoro buf: songkhya = tk_buf(128);
+  dhoro len: songkhya = tk_path_copy(path, buf);
+  jodi len <= 0 { ferot 0; }
+  jodi len == 1 {
+    jodi tk_byte_at(buf, 0) == 47 { ferot 0; }
+  }
+  ferot tk_fs_remove_dir_all_ptr(buf, len);
+}
+ekshathe kaj tk_fs_remove_dir_all_async(path_ptr: songkhya, len: songkhya) -> songkhya {
+  dhoro zy: songkhya = opekkha chharo();
+  ferot tk_fs_remove_dir_all_ptr(path_ptr, len);
+}
+kaj tokio_fs_remove_dir_all_async(path: &lekha) -> Bhabishyat<songkhya> {
+  dhoro buf: songkhya = tk_buf(128);
+  dhoro len: songkhya = tk_path_copy(path, buf);
+  ferot tk_fs_remove_dir_all_async(buf, len);
+}
+
+// ---- process env_remove + uid/gid ----
+// Key comparison against a stored "KEY=VALUE" ptr:
+// 1 when the pair's key equals the key ptr's bytes.
+kaj tk_env_pair_key_eq(pair_ptr: songkhya, key_ptr: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < 512 {
+    dhoro kb: songkhya = tk_byte_at(key_ptr, i);
+    dhoro pb: songkhya = tk_byte_at(pair_ptr, i);
+    jodi kb == 0 {
+      jodi pb == 61 { ferot 1; }
+      ferot 0;
+    }
+    jodi kb != pb { ferot 0; }
+    i = i + 1;
+  }
+  ferot 0;
+}
+kaj tk_ptr_eq(a: songkhya, b: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < 512 {
+    dhoro ab: songkhya = tk_byte_at(a, i);
+    dhoro bb: songkhya = tk_byte_at(b, i);
+    jodi ab != bb { ferot 0; }
+    jodi ab == 0 { ferot 1; }
+    i = i + 1;
+  }
+  ferot 0;
+}
+// env_remove(key): deletes any stored pair with that
+// key and records the removal (cap 4 keys). A later
+// env("KEY=...") pair re-adds it (Tokio order shape).
+// 1 recorded, 0 cap full / empty key. Divergence: no
+// inherited environment exists to remove from (TK12),
+// so removing a never-added key only records intent.
+kaj tokio_command_env_remove(cell: songkhya, key: &lekha) -> songkhya {
+  jodi tk_lekha_byte(key, 0) == 0 { ferot 0; }
+  dhoro bodlano key_ptr: songkhya = 0;
+  onirapod { key_ptr = lekha_thikana(key); }
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < tk_w(cell, 10) {
+    dhoro bodlano matched: songkhya = tk_env_pair_key_eq(tk_w(cell, 11 + i), key_ptr);
+    jodi matched == 1 {
+      dhoro bodlano j: songkhya = i;
+      jotokkhon j + 1 < tk_w(cell, 10) {
+        dhoro mv: songkhya = tk_wset(cell, 11 + j, tk_w(cell, 12 + j));
+        j = j + 1;
+      }
+      dhoro dec: songkhya = tk_wset(cell, 10, tk_w(cell, 10) - 1);
+    }
+    jodi matched == 0 { i = i + 1; }
+  }
+  dhoro bodlano seen: songkhya = 0;
+  dhoro bodlano k: songkhya = 0;
+  jotokkhon k < tk_w(cell, 17) {
+    jodi tk_ptr_eq(tk_w(cell, 18 + k), key_ptr) == 1 { seen = 1; }
+    k = k + 1;
+  }
+  jodi seen == 1 { ferot 1; }
+  jodi tk_w(cell, 17) >= 4 { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 18 + tk_w(cell, 17), key_ptr);
+  dhoro c: songkhya = tk_wset(cell, 17, tk_w(cell, 17) + 1);
+  ferot 1;
+}
+kaj tokio_command_env_remove_count(cell: songkhya) -> songkhya {
+  ferot tk_w(cell, 17);
+}
+// 1 when key is currently recorded as removed.
+kaj tokio_command_env_is_removed(cell: songkhya, key: &lekha) -> songkhya {
+  dhoro bodlano key_ptr: songkhya = 0;
+  onirapod { key_ptr = lekha_thikana(key); }
+  dhoro bodlano k: songkhya = 0;
+  jotokkhon k < tk_w(cell, 17) {
+    jodi tk_ptr_eq(tk_w(cell, 18 + k), key_ptr) == 1 { ferot 1; }
+    k = k + 1;
+  }
+  ferot 0;
+}
+// uid/gid builders (unix ext). -1 clears back to unset.
+kaj tokio_command_uid(cell: songkhya, uid: songkhya) -> songkhya {
+  ferot tk_wset(cell, 22, uid);
+}
+kaj tokio_command_gid(cell: songkhya, gid: songkhya) -> songkhya {
+  ferot tk_wset(cell, 23, gid);
+}
+kaj tokio_command_uid_value(cell: songkhya) -> songkhya {
+  ferot tk_w(cell, 22);
+}
+kaj tokio_command_gid_value(cell: songkhya) -> songkhya {
+  ferot tk_w(cell, 23);
+}
+// Own ids (getuid/getgid) for oracle-style checks.
+kaj tokio_process_uid() -> songkhya {
+  ferot tk_sys6(102, 0, 0, 0, 0, 0, 0);
+}
+kaj tokio_process_gid() -> songkhya {
+  ferot tk_sys6(104, 0, 0, 0, 0, 0, 0);
+}
+
+// ---- Step 9 Banglish aliases (1:1:1, main ops) ----
+kaj tokio_udp_broadcast_bosao(cell: songkhya, flag: songkhya) -> songkhya {
+  ferot tokio_udp_set_broadcast(cell, flag);
+}
+kaj tokio_udp_ttl_bosao(cell: songkhya, ttl: songkhya) -> songkhya {
+  ferot tokio_udp_set_ttl(cell, ttl);
+}
+kaj tokio_udp_multicast_jog(cell: songkhya, group_packed: songkhya, iface_packed: songkhya) -> songkhya {
+  ferot tokio_udp_join_multicast_v4_packed(cell, group_packed, iface_packed);
+}
+kaj tokio_udp_multicast_chharo(cell: songkhya, group_packed: songkhya, iface_packed: songkhya) -> songkhya {
+  ferot tokio_udp_leave_multicast_v4_packed(cell, group_packed, iface_packed);
+}
+kaj tokio_fs_kholar_bikalpa_custom(opts: songkhya, flags: songkhya) -> songkhya {
+  ferot tokio_fs_open_options_custom_flags(opts, flags);
+}
+kaj tokio_fs_dir_sob_banao(path: &lekha) -> songkhya {
+  ferot tokio_fs_create_dir_all(path);
+}
+kaj tokio_fs_dir_sob_muho(path: &lekha) -> songkhya {
+  ferot tokio_fs_remove_dir_all(path);
+}
+kaj tokio_command_poribesh_muho(cell: songkhya, key: &lekha) -> songkhya {
+  ferot tokio_command_env_remove(cell, key);
+}
+kaj tokio_command_uid_bosao(cell: songkhya, uid: songkhya) -> songkhya {
+  ferot tokio_command_uid(cell, uid);
+}
+kaj tokio_command_gid_bosao(cell: songkhya, gid: songkhya) -> songkhya {
+  ferot tokio_command_gid(cell, gid);
+}
+// ---- Step 9 Bangla aliases (1:1:1, main ops) ----
+কাজ টোকিও_ইউডিপি_ব্রডকাস্ট_বসাও(cell: সংখ্যা, flag: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_set_broadcast(cell, flag);
+}
+কাজ টোকিও_ইউডিপি_টিটিএল_বসাও(cell: সংখ্যা, ttl: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_set_ttl(cell, ttl);
+}
+কাজ টোকিও_ইউডিপি_মাল্টিকাস্ট_যোগ(cell: সংখ্যা, group_packed: সংখ্যা, iface_packed: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_join_multicast_v4_packed(cell, group_packed, iface_packed);
+}
+কাজ টোকিও_ইউডিপি_মাল্টিকাস্ট_ছাড়ো(cell: সংখ্যা, group_packed: সংখ্যা, iface_packed: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_leave_multicast_v4_packed(cell, group_packed, iface_packed);
+}
+কাজ টোকিও_এফএস_খোলার_বিকল্প_কাস্টম(opts: সংখ্যা, flags: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_fs_open_options_custom_flags(opts, flags);
+}
+কাজ টোকিও_এফএস_ডির_সব_বানাও(path: &লেখা) -> সংখ্যা {
+  ফেরত tokio_fs_create_dir_all(path);
+}
+কাজ টোকিও_এফএস_ডির_সব_মুছো(path: &লেখা) -> সংখ্যা {
+  ফেরত tokio_fs_remove_dir_all(path);
+}
+কাজ টোকিও_কমান্ড_পরিবেশ_মুছো(cell: সংখ্যা, key: &লেখা) -> সংখ্যা {
+  ফেরত tokio_command_env_remove(cell, key);
+}
+কাজ টোকিও_কমান্ড_ইউআইডি_বসাও(cell: সংখ্যা, uid: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_command_uid(cell, uid);
+}
+কাজ টোকিও_কমান্ড_জিআইডি_বসাও(cell: সংখ্যা, gid: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_command_gid(cell, gid);
 }

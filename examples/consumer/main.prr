@@ -4,7 +4,7 @@ byabohar tokio;
 // Consumer proof: a downstream program using pirbaba-tokio
 // as a path dependency, exactly as an external user would.
 // Expected output:
-// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1 opts=42 guard=42 dns6=1 spaused=100 down=42 perm=416
+// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1 opts=42 guard=42 dns6=1 spaused=100 down=42 perm=416 cflags=513 udpttl=7 uidok=1
 ekshathe kaj wait_all(os: songkhya, nt: songkhya, sem: songkhya) -> songkhya {
   dhoro v: songkhya = opekkha tokio_oneshot_recv(os);
   dhoro n: songkhya = opekkha tokio_notify_notified(nt);
@@ -91,6 +91,21 @@ kaj mul() -> songkhya {
   dhoro perm_meta: songkhya = tokio_fs_metadata("tokio-consumer-step8.txt");
   dhoro perm_v: songkhya = tokio_fs_metadata_permissions_mode(perm_meta);
   dhoro perm_rm1: songkhya = tokio_fs_remove("tokio-consumer-step8.txt");
+  dhoro cflags_opts: songkhya = tokio_fs_open_options_new();
+  dhoro cflags_w: songkhya = tokio_fs_open_options_write(cflags_opts, 1);
+  dhoro cflags_set: songkhya = tokio_fs_open_options_custom_flags(cflags_opts, 512);
+  dhoro cflags_v: songkhya = tokio_fs_open_options_flags(cflags_opts);
+  dhoro udp9: songkhya = tokio_udp_bind(0);
+  dhoro udp9_ttl_set: songkhya = tokio_udp_set_ttl(udp9, 7);
+  dhoro udpttl_v: songkhya = tokio_udp_ttl(udp9);
+  dhoro udp9_c: songkhya = tokio_udp_close(udp9);
+  dhoro cmd9: songkhya = tokio_command_new("/bin/true");
+  dhoro cmd9_uid: songkhya = tokio_command_uid(cmd9, tokio_process_uid());
+  dhoro cmd9_gid: songkhya = tokio_command_gid(cmd9, tokio_process_gid());
+  dhoro child9: songkhya = tokio_command_spawn(cmd9);
+  dhoro child9_exit: songkhya = tokio_block_on(tokio_child_wait(child9));
+  dhoro bodlano uidok_v: songkhya = 0;
+  jodi child9_exit == 0 { uidok_v = 1; }
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -126,6 +141,12 @@ kaj mul() -> songkhya {
   dhoro ag: songkhya = songkhya_chhapao(down_v);
   dhoro ah: songkhya = chhapao(" perm=");
   dhoro ai: songkhya = songkhya_chhapao(perm_v);
+  dhoro aj: songkhya = chhapao(" cflags=");
+  dhoro ak: songkhya = songkhya_chhapao(cflags_v);
+  dhoro al: songkhya = chhapao(" udpttl=");
+  dhoro am: songkhya = songkhya_chhapao(udpttl_v);
+  dhoro an: songkhya = chhapao(" uidok=");
+  dhoro ao: songkhya = songkhya_chhapao(uidok_v);
   dhoro o: songkhya = chhapao_line("");
   ferot 0;
 }

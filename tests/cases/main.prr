@@ -442,6 +442,67 @@ ekshathe kaj tcp_socket6_echo_server(listener: songkhya, out_cell: songkhya) -> 
   jodi tokio_addr6_port(out_cell) > 0 { port_ok = 1; }
   ferot tokio_addr6_is_loopback(out_cell) * 100 + port_ok;
 }
+// Step 9 helpers
+ekshathe kaj stress_task(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  ferot opekkha tokio_mpsc_send(cell, v);
+}
+ekshathe kaj stress_tasks_scenario(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(stress_task(cell, i)));
+    i = i + 1;
+  }
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano got: songkhya = 0;
+  jotokkhon got < n {
+    sum = sum + opekkha tokio_mpsc_recv(cell);
+    got = got + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj stress_produce(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro ok: songkhya = opekkha tokio_mpsc_send(cell, i);
+    i = i + 1;
+  }
+  ferot tokio_mpsc_sender_drop(cell);
+}
+ekshathe kaj stress_consume(cell: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_mpsc_recv(cell);
+    jodi v == -1 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj stress_mutex_scenario(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(mutex_inc(cell)));
+    i = i + 1;
+  }
+  dhoro bodlano rounds: songkhya = 0;
+  jotokkhon tokio_mutex_value(cell) < n {
+    dhoro z: songkhya = opekkha tokio_sleep(1);
+    rounds = rounds + 1;
+    jodi rounds > 10000 { ferot tokio_mutex_value(cell); }
+  }
+  ferot tokio_mutex_value(cell);
+}
+ekshathe kaj child_stdout_number(child: songkhya) -> songkhya {
+  dhoro bodlano n: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_child_read_stdout_byte(child);
+    jodi v < 0 { ferot n; }
+    jodi v >= 48 {
+      jodi v <= 57 { n = n * 10 + v - 48; }
+    }
+  }
+  ferot n;
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -1845,6 +1906,196 @@ kaj mul() -> songkhya {
   dhoro alias_rw8b_w: songkhya = tokio_block_on(tokio_rwlock_write_owned(alias_rw8b));
   total = total + 1; pass = pass + eq_num("step8_bangla_alias_downgrade", টোকিও_আরডব্লিউলক_পাহারাদার_নামানো(alias_rw8b_w), 1);
   dhoro alias_rw8b_rel: songkhya = tokio_guard_release(alias_rw8b_w);
+
+  // ---- Step 9: UDP options + multicast ----
+  dhoro udp9: songkhya = tokio_udp_bind(0);
+  dhoro bodlano udp9_ok: songkhya = 0;
+  jodi udp9 != 0 { udp9_ok = 1; }
+  total = total + 1; pass = pass + eq_num("udp9_bind_ok", udp9_ok, 1);
+  total = total + 1; pass = pass + eq_num("udp_set_broadcast", tokio_udp_set_broadcast(udp9, 1), 1);
+  total = total + 1; pass = pass + eq_num("udp_broadcast", tokio_udp_broadcast(udp9), 1);
+  total = total + 1; pass = pass + eq_num("udp_set_ttl", tokio_udp_set_ttl(udp9, 7), 1);
+  total = total + 1; pass = pass + eq_num("udp_ttl", tokio_udp_ttl(udp9), 7);
+  total = total + 1; pass = pass + eq_num("udp_set_multicast_ttl", tokio_udp_set_multicast_ttl(udp9, 3), 1);
+  total = total + 1; pass = pass + eq_num("udp_multicast_ttl", tokio_udp_multicast_ttl(udp9), 3);
+  total = total + 1; pass = pass + eq_num("udp_set_multicast_loop", tokio_udp_set_multicast_loop_v4(udp9, 1), 1);
+  total = total + 1; pass = pass + eq_num("udp_multicast_loop", tokio_udp_multicast_loop_v4(udp9), 1);
+  dhoro v_udp_opts9: songkhya = scenario("udp_options", tokio_udp_broadcast(udp9) * 100000 + tokio_udp_ttl(udp9) * 10000 + tokio_udp_multicast_ttl(udp9) * 1000 + tokio_udp_multicast_loop_v4(udp9) * 100);
+  total = total + 1; pass = pass + eq_num("udp_options", v_udp_opts9, 173100);
+  total = total + 1; pass = pass + eq_num("udp_set_broadcast_off", tokio_udp_set_broadcast(udp9, 0), 1);
+  total = total + 1; pass = pass + eq_num("udp_broadcast_off", tokio_udp_broadcast(udp9), 0);
+  total = total + 1; pass = pass + eq_num("udp_set_multicast_loop_off", tokio_udp_set_multicast_loop_v4(udp9, 0), 1);
+  total = total + 1; pass = pass + eq_num("udp_multicast_loop_off", tokio_udp_multicast_loop_v4(udp9), 0);
+  total = total + 1; pass = pass + eq_num("udp_set_recv_buffer", tokio_udp_set_recv_buffer_size(udp9, 65536), 1);
+  dhoro bodlano udp9_rbuf_ok: songkhya = 0;
+  jodi tokio_udp_recv_buffer_size(udp9) >= 65536 { udp9_rbuf_ok = 1; }
+  total = total + 1; pass = pass + eq_num("udp_recv_buffer_size_ge", udp9_rbuf_ok, 1);
+  total = total + 1; pass = pass + eq_num("udp_set_send_buffer", tokio_udp_set_send_buffer_size(udp9, 65536), 1);
+  dhoro bodlano udp9_sbuf_ok: songkhya = 0;
+  jodi tokio_udp_send_buffer_size(udp9) >= 65536 { udp9_sbuf_ok = 1; }
+  total = total + 1; pass = pass + eq_num("udp_send_buffer_size_ge", udp9_sbuf_ok, 1);
+  total = total + 1; pass = pass + eq_num("udp_set_reuse_addr", tokio_udp_set_reuse_addr(udp9, 1), 1);
+  total = total + 1; pass = pass + eq_num("udp_reuse_addr", tokio_udp_reuse_addr(udp9), 1);
+  total = total + 1; pass = pass + eq_num("udp_set_reuse_port", tokio_udp_set_reuse_port(udp9, 1), 1);
+  total = total + 1; pass = pass + eq_num("udp_reuse_port", tokio_udp_reuse_port(udp9), 1);
+  total = total + 1; pass = pass + eq_num("udp_set_multicast_if", tokio_udp_set_multicast_if_v4(udp9, 127, 0, 0, 1), 1);
+  dhoro udp9_join: songkhya = tokio_udp_join_multicast_v4(udp9, 239, 255, 0, 1, 127, 0, 0, 1);
+  dhoro udp9_leave: songkhya = tokio_udp_leave_multicast_v4(udp9, 239, 255, 0, 1, 127, 0, 0, 1);
+  dhoro bodlano udp9_join_bit: songkhya = 0;
+  jodi udp9_join == 1 { udp9_join_bit = 1; }
+  dhoro bodlano udp9_leave_bit: songkhya = 0;
+  jodi udp9_leave == 1 { udp9_leave_bit = 1; }
+  dhoro v_udp_mcast9: songkhya = scenario("udp_multicast_join", udp9_join_bit * 10 + udp9_leave_bit);
+  total = total + 1; pass = pass + eq_num("udp_multicast_join", v_udp_mcast9, 11);
+  dhoro udp9_any: songkhya = tokio_udp_bind_any(0);
+  dhoro bodlano udp9_any_ok: songkhya = 0;
+  jodi udp9_any != 0 { udp9_any_ok = 1; }
+  total = total + 1; pass = pass + eq_num("udp_bind_any_ok", udp9_any_ok, 1);
+  total = total + 1; pass = pass + eq_num("udp_bind_any_join", tokio_udp_join_multicast_v4_packed(udp9_any, 4026466305, 2130706433), 1);
+  total = total + 1; pass = pass + eq_num("udp_bind_any_leave", tokio_udp_leave_multicast_v4_packed(udp9_any, 4026466305, 2130706433), 1);
+  dhoro udp9_c: songkhya = tokio_udp_close(udp9);
+  dhoro udp9_any_c: songkhya = tokio_udp_close(udp9_any);
+  // ---- Step 9: fs custom_flags + dir_all ----
+  dhoro fs9_rm0: songkhya = tokio_fs_remove("tokio-step9.txt");
+  dhoro opts9a: songkhya = tokio_fs_open_options_new();
+  dhoro opts9a_w: songkhya = tokio_fs_open_options_write(opts9a, 1);
+  dhoro opts9a_c: songkhya = tokio_fs_open_options_create(opts9a, 1);
+  total = total + 1; pass = pass + eq_num("fs_custom_flags_default", tokio_fs_open_options_custom_flags_value(opts9a), 0);
+  dhoro fs9_f0: songkhya = tokio_fs_open_options_open(opts9a, "tokio-step9.txt");
+  dhoro fs9_w1: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_f0, 49));
+  dhoro fs9_w2: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_f0, 50));
+  dhoro fs9_w3: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_f0, 51));
+  dhoro fs9_w4: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_f0, 52));
+  dhoro fs9_w5: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_f0, 53));
+  dhoro fs9_c0: songkhya = tokio_fs_close(fs9_f0);
+  dhoro opts9: songkhya = tokio_fs_open_options_new();
+  dhoro opts9_w: songkhya = tokio_fs_open_options_write(opts9, 1);
+  total = total + 1; pass = pass + eq_num("fs_set_custom_flags", tokio_fs_open_options_custom_flags(opts9, 512), 512);
+  total = total + 1; pass = pass + eq_num("fs_custom_flags_value", tokio_fs_open_options_custom_flags_value(opts9), 512);
+  total = total + 1; pass = pass + eq_num("fs_custom_flags_or", tokio_fs_open_options_flags(opts9), 513);
+  dhoro fs9_f: songkhya = tokio_fs_open_options_open(opts9, "tokio-step9.txt");
+  dhoro bodlano fs9_f_ok: songkhya = 0;
+  jodi fs9_f != 0 { fs9_f_ok = 1; }
+  total = total + 1; pass = pass + eq_num("fs_custom_flags_open_ok", fs9_f_ok, 1);
+  dhoro fs9_c: songkhya = tokio_fs_close(fs9_f);
+  dhoro meta9: songkhya = tokio_fs_metadata("tokio-step9.txt");
+  dhoro v_fs9_flags: songkhya = scenario("fs_custom_flags", tokio_fs_open_options_flags(opts9) * 10 + tokio_fs_metadata_size(meta9));
+  total = total + 1; pass = pass + eq_num("fs_custom_flags", v_fs9_flags, 5130);
+  dhoro opts9nb: songkhya = tokio_fs_open_options_new();
+  dhoro opts9nb_r: songkhya = tokio_fs_open_options_read(opts9nb, 1);
+  dhoro opts9nb_custom: songkhya = tokio_fs_open_options_custom_flags(opts9nb, 2048);
+  total = total + 1; pass = pass + eq_num("fs_custom_flags_nonblock_or", tokio_fs_open_options_flags(opts9nb), 2048);
+  dhoro fs9_rm1: songkhya = tokio_fs_remove("tokio-step9.txt");
+  dhoro dir9_rm0: songkhya = tokio_fs_remove_dir_all("tokio-step9-dir");
+  dhoro dir9_created: songkhya = tokio_fs_create_dir_all("tokio-step9-dir/a/b/c");
+  total = total + 1; pass = pass + eq_num("fs_create_dir_all", dir9_created, 1);
+  total = total + 1; pass = pass + eq_num("fs_create_dir_all_again", tokio_fs_create_dir_all("tokio-step9-dir/a/b/c"), 1);
+  total = total + 1; pass = pass + eq_num("fs_create_dir_all_async", tokio_block_on(tokio_fs_create_dir_all_async("tokio-step9-dir/a/b/d")), 1);
+  dhoro opts9d: songkhya = tokio_fs_open_options_new();
+  dhoro opts9d_w: songkhya = tokio_fs_open_options_write(opts9d, 1);
+  dhoro opts9d_c: songkhya = tokio_fs_open_options_create(opts9d, 1);
+  dhoro fs9_df: songkhya = tokio_fs_open_options_open(opts9d, "tokio-step9-dir/a/b/c/f.txt");
+  dhoro fs9_dw: songkhya = tokio_block_on(tokio_fs_write_byte(fs9_df, 120));
+  dhoro fs9_dc: songkhya = tokio_fs_close(fs9_df);
+  dhoro dir9_exists: songkhya = tokio_fs_try_exists("tokio-step9-dir/a/b/c/f.txt");
+  total = total + 1; pass = pass + eq_num("fs_dir_all_file_exists", dir9_exists, 1);
+  dhoro dir9_removed: songkhya = tokio_fs_remove_dir_all("tokio-step9-dir");
+  total = total + 1; pass = pass + eq_num("fs_remove_dir_all", dir9_removed, 1);
+  dhoro bodlano dir9_gone: songkhya = 0;
+  jodi tokio_fs_try_exists("tokio-step9-dir") == 0 { dir9_gone = 1; }
+  total = total + 1; pass = pass + eq_num("fs_dir_all_gone", dir9_gone, 1);
+  dhoro v_dir9: songkhya = scenario("fs_dir_all", dir9_created * 1000 + dir9_exists * 100 + dir9_removed * 10 + dir9_gone);
+  total = total + 1; pass = pass + eq_num("fs_dir_all", v_dir9, 1111);
+  total = total + 1; pass = pass + eq_num("fs_remove_dir_all_missing", tokio_fs_remove_dir_all("tokio-step9-dir"), 0);
+  total = total + 1; pass = pass + eq_num("fs_create_dir_all_file_blocked", tokio_fs_create_dir_all("tokio-step9-dir"), 1);
+  dhoro dir9_rm1: songkhya = tokio_block_on(tokio_fs_remove_dir_all_async("tokio-step9-dir"));
+  total = total + 1; pass = pass + eq_num("fs_remove_dir_all_async", dir9_rm1, 1);
+  // ---- Step 9: process env_remove + uid/gid ----
+  dhoro cmd9: songkhya = tokio_command_new("/bin/sh");
+  dhoro cmd9_a1: songkhya = tokio_command_arg(cmd9, "-c");
+  dhoro cmd9_a2: songkhya = tokio_command_arg(cmd9, "echo ${TK9_X:-gone} ${TK9_Y}");
+  total = total + 1; pass = pass + eq_num("command_env_x", tokio_command_env(cmd9, "TK9_X=42"), 1);
+  total = total + 1; pass = pass + eq_num("command_env_remove", tokio_command_env_remove(cmd9, "TK9_X"), 1);
+  total = total + 1; pass = pass + eq_num("command_env_remove_count", tokio_command_env_remove_count(cmd9), 1);
+  total = total + 1; pass = pass + eq_num("command_env_is_removed", tokio_command_env_is_removed(cmd9, "TK9_X"), 1);
+  total = total + 1; pass = pass + eq_num("command_env_count_after_remove", tokio_command_env_count(cmd9), 0);
+  total = total + 1; pass = pass + eq_num("command_env_y", tokio_command_env(cmd9, "TK9_Y=7"), 1);
+  total = total + 1; pass = pass + eq_num("command_env_remove_again", tokio_command_env_remove(cmd9, "TK9_X"), 1);
+  total = total + 1; pass = pass + eq_num("command_env_remove_count_same", tokio_command_env_remove_count(cmd9), 1);
+  dhoro cmd9_pipe: songkhya = tokio_command_stdout_piped(cmd9);
+  dhoro child9: songkhya = tokio_command_spawn(cmd9);
+  dhoro v_env9: songkhya = scenario("process_env_remove", tokio_block_on(child_stdout_sum(child9)));
+  total = total + 1; pass = pass + eq_num("process_env_remove", v_env9, 522);
+  total = total + 1; pass = pass + eq_num("process_env_remove_exit", tokio_block_on(tokio_child_wait(child9)), 0);
+  dhoro cmd9u: songkhya = tokio_command_new("/usr/bin/id");
+  dhoro cmd9u_a: songkhya = tokio_command_arg(cmd9u, "-u");
+  total = total + 1; pass = pass + eq_num("command_uid_default", tokio_command_uid_value(cmd9u), -1);
+  total = total + 1; pass = pass + eq_num("command_uid_set", tokio_command_uid(cmd9u, tokio_process_uid()), tokio_process_uid());
+  total = total + 1; pass = pass + eq_num("command_uid_value", tokio_command_uid_value(cmd9u), tokio_process_uid());
+  dhoro cmd9u_pipe: songkhya = tokio_command_stdout_piped(cmd9u);
+  dhoro child9u: songkhya = tokio_command_spawn(cmd9u);
+  dhoro got_uid9: songkhya = tokio_block_on(child_stdout_number(child9u));
+  total = total + 1; pass = pass + eq_num("process_uid_child", got_uid9, tokio_process_uid());
+  total = total + 1; pass = pass + eq_num("process_uid_exit", tokio_block_on(tokio_child_wait(child9u)), 0);
+  dhoro cmd9g: songkhya = tokio_command_new("/usr/bin/id");
+  dhoro cmd9g_a: songkhya = tokio_command_arg(cmd9g, "-g");
+  total = total + 1; pass = pass + eq_num("command_gid_default", tokio_command_gid_value(cmd9g), -1);
+  total = total + 1; pass = pass + eq_num("command_gid_set", tokio_command_gid(cmd9g, tokio_process_gid()), tokio_process_gid());
+  total = total + 1; pass = pass + eq_num("command_gid_value", tokio_command_gid_value(cmd9g), tokio_process_gid());
+  dhoro cmd9g_pipe: songkhya = tokio_command_stdout_piped(cmd9g);
+  dhoro child9g: songkhya = tokio_command_spawn(cmd9g);
+  dhoro got_gid9: songkhya = tokio_block_on(child_stdout_number(child9g));
+  total = total + 1; pass = pass + eq_num("process_gid_child", got_gid9, tokio_process_gid());
+  total = total + 1; pass = pass + eq_num("process_gid_exit", tokio_block_on(tokio_child_wait(child9g)), 0);
+  dhoro bodlano uid9_match: songkhya = 0;
+  jodi got_uid9 == tokio_process_uid() { uid9_match = 1; }
+  dhoro bodlano gid9_match: songkhya = 0;
+  jodi got_gid9 == tokio_process_gid() { gid9_match = 1; }
+  dhoro v_uidgid9: songkhya = scenario("process_uid_gid", uid9_match * 10 + gid9_match);
+  total = total + 1; pass = pass + eq_num("process_uid_gid", v_uidgid9, 11);
+  // ---- Step 9: stress ----
+  dhoro stress_cell9: songkhya = tokio_mpsc_new(64);
+  dhoro v_stress_tasks9: songkhya = scenario("stress_tasks", tokio_block_on(stress_tasks_scenario(stress_cell9, 200)));
+  total = total + 1; pass = pass + eq_num("stress_tasks", v_stress_tasks9, 20100);
+  dhoro bodlano stress_chan_sum9: songkhya = 0;
+  dhoro bodlano stress_i9: songkhya = 1;
+  jotokkhon stress_i9 <= 100 {
+    dhoro ch9: songkhya = tokio_mpsc_new(4);
+    dhoro sent9: songkhya = tokio_mpsc_try_send(ch9, stress_i9);
+    stress_chan_sum9 = stress_chan_sum9 + tokio_mpsc_try_recv(ch9);
+    dhoro drop9: songkhya = tokio_mpsc_sender_drop(ch9);
+    stress_i9 = stress_i9 + 1;
+  }
+  dhoro bodlano stress_j9: songkhya = 1;
+  jotokkhon stress_j9 <= 50 {
+    dhoro os9: songkhya = tokio_oneshot_new();
+    dhoro os_sent9: songkhya = tokio_oneshot_send(os9, stress_j9);
+    stress_chan_sum9 = stress_chan_sum9 + tokio_block_on(tokio_oneshot_recv(os9));
+    stress_j9 = stress_j9 + 1;
+  }
+  dhoro v_stress_chan9: songkhya = scenario("stress_channels", stress_chan_sum9);
+  total = total + 1; pass = pass + eq_num("stress_channels", v_stress_chan9, 6325);
+  dhoro stress_mpsc9: songkhya = tokio_mpsc_new(8);
+  dhoro stress_prod9: KajDol<songkhya> = tokio_spawn(stress_produce(stress_mpsc9, 2000));
+  dhoro v_stress_mpsc9: songkhya = scenario("stress_mpsc", tokio_block_on(stress_consume(stress_mpsc9)));
+  total = total + 1; pass = pass + eq_num("stress_mpsc", v_stress_mpsc9, 2001000);
+  dhoro stress_prod9_v: songkhya = tokio_block_on_task(stress_prod9);
+  dhoro stress_mx9: songkhya = tokio_mutex_new(0);
+  dhoro v_stress_mx9: songkhya = scenario("stress_mutex", tokio_block_on(stress_mutex_scenario(stress_mx9, 50)));
+  total = total + 1; pass = pass + eq_num("stress_mutex", v_stress_mx9, 50);
+  // Step 9 aliases
+  dhoro alias_udp9: songkhya = tokio_udp_bind(0);
+  total = total + 1; pass = pass + eq_num("step9_banglish_alias_ttl", tokio_udp_ttl_bosao(alias_udp9, 9), 1);
+  total = total + 1; pass = pass + eq_num("step9_banglish_alias_ttl_value", tokio_udp_ttl(alias_udp9), 9);
+  dhoro alias_udp9_c: songkhya = tokio_udp_close(alias_udp9);
+  total = total + 1; pass = pass + eq_num("step9_banglish_alias_dir_all", tokio_fs_dir_sob_banao("tokio-step9-alias/a"), 1);
+  total = total + 1; pass = pass + eq_num("step9_banglish_alias_dir_all_rm", tokio_fs_dir_sob_muho("tokio-step9-alias"), 1);
+  dhoro alias_udp9b: songkhya = tokio_udp_bind(0);
+  total = total + 1; pass = pass + eq_num("step9_bangla_alias_broadcast", টোকিও_ইউডিপি_ব্রডকাস্ট_বসাও(alias_udp9b, 1), 1);
+  total = total + 1; pass = pass + eq_num("step9_bangla_alias_broadcast_value", tokio_udp_broadcast(alias_udp9b), 1);
+  dhoro alias_udp9b_c: songkhya = tokio_udp_close(alias_udp9b);
+  total = total + 1; pass = pass + eq_num("step9_bangla_alias_dir_all", টোকিও_এফএস_ডির_সব_বানাও("tokio-step9-alias2/a"), 1);
+  total = total + 1; pass = pass + eq_num("step9_bangla_alias_dir_all_rm", টোকিও_এফএস_ডির_সব_মুছো("tokio-step9-alias2"), 1);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

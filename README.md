@@ -10,7 +10,7 @@ Every compiler/std problem hit is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and
 forwarded to the Pirbaba creator chat.
 
-**Status: Step 8 (package 0.8.0, requires Pirbaba
+**Status: Step 9 (package 0.9.0, requires Pirbaba
 >= 0.13.1; 1.0 verdict NOT_READY, see
 [docs/PARITY.md](docs/PARITY.md)).** NOT parity. Pirbaba
 0.13.1 already ships a stackless executor, so Step 1 is a
@@ -91,6 +91,19 @@ Tokio-shaped facade over it:
   downgrade (+ try/async upgrade extension, not a
   Tokio API) and Mutex poison-free semantics; io
   `read_line`/`Lines` byte form over `BufReader`
+- Step 9: `UdpSocket` options (broadcast, TTL,
+  multicast join/leave + ttl/loop/interface on the
+  loopback interface, recv/send buffer sizes, reuse
+  addr/port — buffer/reuse are fd-level, Tokio exposes
+  them via socket2; multicast datagram delivery is
+  not asserted); fs `OpenOptions` `custom_flags`
+  unix ext + `create_dir_all`/`remove_dir_all`
+  (recursive, symlink-safe); process `env_remove` +
+  `uid`/`gid` builders; bench harness vs real Tokio
+  (`examples/bench`, [docs/BENCH.md](docs/BENCH.md) —
+  checksums asserted, ratios measured per CI run, no
+  perf claim) + stress cases (200 tasks, 150 channels,
+  2,000-msg mpsc, 50-task mutex)
 - English API names with Banglish + Bangla aliases
   (1:1:1), values carried are `songkhya` (i64) only
 
@@ -104,11 +117,12 @@ Tokio; wakeup cost is not Tokio's.
 
 CI is the only judge (no local builds): GitHub Actions
 installs released Pirbaba 0.13.1, builds demo + consumer
-+ counted in-binary cases, and diffs 109 scenario lines
-against a real-Tokio `=1.55.0` oracle
-(`tools/oracle`, CI only, not shipped). One divergence is
-asserted explicitly: `builder_workers_actual` is 1 here,
-4 in real Tokio.
++ bench + counted in-binary cases, diffs 119 scenario
+lines against a real-Tokio `=1.55.0` oracle
+(`tools/oracle`, CI only, not shipped), and runs the
+bench workloads on both sides with checksum equality
+asserted. One divergence is asserted explicitly:
+`builder_workers_actual` is 1 here, 4 in real Tokio.
 
 ## Licence
 

@@ -16,7 +16,124 @@ fn scenario(name: &str, v: i64) {
     println!("SCENARIO {name}={v}");
 }
 
+// Step 9 bench mode: same workloads as
+// examples/bench/main.prr. Prints BENCH lines;
+// scripts/bench_compare.sh asserts checksums match.
+fn bench() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("bench runtime");
+    rt.block_on(async {
+        let t0 = std::time::Instant::now();
+        let (tx, mut rx) = mpsc::channel::<i64>(64);
+        for i in 1..=2000i64 {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                tokio::task::yield_now().await;
+                tx.send(i).await.unwrap();
+            });
+        }
+        drop(tx);
+        let mut sum = 0i64;
+        while let Some(v) = rx.recv().await {
+            sum += v;
+        }
+        println!("BENCH spawn_yield 2000 {} {sum}", t0.elapsed().as_millis());
+
+        let t1 = std::time::Instant::now();
+        let mut n = 0i64;
+        for _ in 0..20000 {
+            tokio::task::yield_now().await;
+            n += 1;
+        }
+        println!("BENCH yield_loop 20000 {} {n}", t1.elapsed().as_millis());
+
+        let t2 = std::time::Instant::now();
+        let (tx2, mut rx2) = mpsc::channel::<i64>(64);
+        let prod = tokio::spawn(async move {
+            for i in 1..=20000i64 {
+                tx2.send(i).await.unwrap();
+            }
+        });
+        let mut sum2 = 0i64;
+        while let Some(v) = rx2.recv().await {
+            sum2 += v;
+        }
+        prod.await.unwrap();
+        println!(
+            "BENCH mpsc_throughput 20000 {} {sum2}",
+            t2.elapsed().as_millis()
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1];
+            for _ in 0..300 {
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 1]).await.unwrap();
+            }
+        });
+        let t3 = std::time::Instant::now();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut echo_sum = 0i64;
+        let mut reply = [0u8; 1];
+        for i in 0..300i64 {
+            client.write_all(&[(i % 200) as u8]).await.unwrap();
+            client.read_exact(&mut reply).await.unwrap();
+            echo_sum += reply[0] as i64;
+        }
+        drop(client);
+        server.await.unwrap();
+        println!(
+            "BENCH tcp_echo_byte 300 {} {echo_sum}",
+            t3.elapsed().as_millis()
+        );
+
+        let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = tokio::spawn(async move {
+            let (mut stream, _) = listener2.accept().await.unwrap();
+            let mut buf = [0u8; 64];
+            for _ in 0..100 {
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&buf).await.unwrap();
+            }
+        });
+        let t4 = std::time::Instant::now();
+        let mut client2 = TcpStream::connect(("127.0.0.1", port2)).await.unwrap();
+        let payload: Vec<u8> = (1..=64u8).collect();
+        let mut buf_sum = 0i64;
+        let mut rbuf = [0u8; 64];
+        for _ in 0..100 {
+            client2.write_all(&payload).await.unwrap();
+            client2.read_exact(&mut rbuf).await.unwrap();
+            buf_sum += rbuf.iter().map(|b| *b as i64).sum::<i64>();
+        }
+        drop(client2);
+        server2.await.unwrap();
+        println!(
+            "BENCH tcp_echo_buf 6400 {} {buf_sum}",
+            t4.elapsed().as_millis()
+        );
+
+        let t5 = std::time::Instant::now();
+        let mut tn = 0i64;
+        for _ in 0..50 {
+            sleep(Duration::from_millis(1)).await;
+            tn += 1;
+        }
+        println!("BENCH timer_sleep1 50 {} {tn}", t5.elapsed().as_millis());
+    });
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "bench") {
+        bench();
+        return;
+    }
     // Builder values first (printed in Pirbaba order below
     // after spawn/block_on scenarios run on current-thread).
     let multi = tokio::runtime::Builder::new_multi_thread()
@@ -1430,6 +1547,187 @@ fn main() {
                 "io_lines",
                 first.len() as i64 * 100 + 2 * 10 + eof,
             );
+        }
+        // ---- Step 9 scenarios ----
+        // udp_options / udp_multicast_join
+        {
+            let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            sock.set_broadcast(true).unwrap();
+            sock.set_ttl(7).unwrap();
+            sock.set_multicast_ttl_v4(3).unwrap();
+            sock.set_multicast_loop_v4(true).unwrap();
+            let v = (sock.broadcast().unwrap() as i64) * 100000
+                + (sock.ttl().unwrap() as i64) * 10000
+                + (sock.multicast_ttl_v4().unwrap() as i64) * 1000
+                + (sock.multicast_loop_v4().unwrap() as i64) * 100;
+            scenario("udp_options", v);
+            let group: std::net::Ipv4Addr = "239.255.0.1".parse().unwrap();
+            let iface: std::net::Ipv4Addr = "127.0.0.1".parse().unwrap();
+            let joined = sock.join_multicast_v4(group, iface).is_ok() as i64;
+            let left = sock.leave_multicast_v4(group, iface).is_ok() as i64;
+            scenario("udp_multicast_join", joined * 10 + left);
+        }
+        // fs_custom_flags (O_TRUNC via custom_flags)
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let _ = tokio::fs::remove_file("tokio-step9.txt").await;
+            tokio::fs::write("tokio-step9.txt", b"12345").await.unwrap();
+            let f = tokio::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(512) // O_TRUNC
+                .open("tokio-step9.txt")
+                .await
+                .unwrap();
+            drop(f);
+            let size = tokio::fs::metadata("tokio-step9.txt")
+                .await
+                .unwrap()
+                .len() as i64;
+            // write(1) + O_TRUNC(512) = 513 flags, size 0.
+            scenario("fs_custom_flags", 513 * 10 + size);
+            let _ = tokio::fs::remove_file("tokio-step9.txt").await;
+        }
+        // fs_dir_all
+        {
+            let _ = tokio::fs::remove_dir_all("tokio-step9-dir").await;
+            let created = tokio::fs::create_dir_all("tokio-step9-dir/a/b/c")
+                .await
+                .is_ok() as i64;
+            tokio::fs::write("tokio-step9-dir/a/b/c/f.txt", b"x")
+                .await
+                .unwrap();
+            let exists = tokio::fs::try_exists("tokio-step9-dir/a/b/c/f.txt")
+                .await
+                .unwrap() as i64;
+            let removed = tokio::fs::remove_dir_all("tokio-step9-dir")
+                .await
+                .is_ok() as i64;
+            let gone = (!tokio::fs::try_exists("tokio-step9-dir")
+                .await
+                .unwrap()) as i64;
+            scenario(
+                "fs_dir_all",
+                created * 1000 + exists * 100 + removed * 10 + gone,
+            );
+        }
+        // process_env_remove
+        {
+            let out = tokio::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("echo ${TK9_X:-gone} ${TK9_Y}")
+                .env("TK9_X", "42")
+                .env_remove("TK9_X")
+                .env("TK9_Y", "7")
+                .output()
+                .await
+                .unwrap();
+            scenario(
+                "process_env_remove",
+                out.stdout.iter().map(|b| *b as i64).sum::<i64>(),
+            );
+        }
+        // process_uid_gid (own ids; setuid(self) is
+        // permitted unprivileged)
+        {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let parse_id = |key: &str| -> u32 {
+                status
+                    .lines()
+                    .find(|l| l.starts_with(key))
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .and_then(|s| s.parse().ok())
+                    .unwrap()
+            };
+            let uid = parse_id("Uid:");
+            let gid = parse_id("Gid:");
+            let out_u = tokio::process::Command::new("/usr/bin/id")
+                .arg("-u")
+                .uid(uid)
+                .output()
+                .await
+                .unwrap();
+            let got_u: u32 = String::from_utf8_lossy(&out_u.stdout)
+                .trim()
+                .parse()
+                .unwrap();
+            let out_g = tokio::process::Command::new("/usr/bin/id")
+                .arg("-g")
+                .gid(gid)
+                .output()
+                .await
+                .unwrap();
+            let got_g: u32 = String::from_utf8_lossy(&out_g.stdout)
+                .trim()
+                .parse()
+                .unwrap();
+            scenario(
+                "process_uid_gid",
+                (got_u == uid) as i64 * 10 + (got_g == gid) as i64,
+            );
+        }
+        // stress_tasks (200 spawned, yield + send)
+        {
+            let (tx, mut rx) = mpsc::channel::<i64>(64);
+            for i in 1..=200i64 {
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    tokio::task::yield_now().await;
+                    tx.send(i).await.unwrap();
+                });
+            }
+            drop(tx);
+            let mut sum = 0i64;
+            while let Some(v) = rx.recv().await {
+                sum += v;
+            }
+            scenario("stress_tasks", sum);
+        }
+        // stress_channels (100 mpsc + 50 oneshot, sequential)
+        {
+            let mut sum = 0i64;
+            for i in 1..=100i64 {
+                let (tx, mut rx) = mpsc::channel::<i64>(4);
+                tx.send(i).await.unwrap();
+                sum += rx.recv().await.unwrap();
+            }
+            for i in 1..=50i64 {
+                let (tx, rx) = oneshot::channel::<i64>();
+                tx.send(i).unwrap();
+                sum += rx.await.unwrap();
+            }
+            scenario("stress_channels", sum);
+        }
+        // stress_mpsc (2000 msgs, cap 8)
+        {
+            let (tx, mut rx) = mpsc::channel::<i64>(8);
+            let prod = tokio::spawn(async move {
+                for i in 1..=2000i64 {
+                    tx.send(i).await.unwrap();
+                }
+            });
+            let mut sum = 0i64;
+            while let Some(v) = rx.recv().await {
+                sum += v;
+            }
+            prod.await.unwrap();
+            scenario("stress_mpsc", sum);
+        }
+        // stress_mutex (50 tasks increment under lock)
+        {
+            let mx = Arc::new(Mutex::new(0i64));
+            let mut handles = Vec::new();
+            for _ in 0..50 {
+                let mx = mx.clone();
+                handles.push(tokio::spawn(async move {
+                    let mut g = mx.lock().await;
+                    tokio::task::yield_now().await;
+                    *g += 1;
+                }));
+            }
+            for h in handles {
+                h.await.unwrap();
+            }
+            scenario("stress_mutex", *mx.lock().await);
         }
     });
 }

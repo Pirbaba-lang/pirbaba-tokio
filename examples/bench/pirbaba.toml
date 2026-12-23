@@ -1,0 +1,8 @@
+[package]
+name = "bench"
+version = "0.9.0"
+entry = "main.prr"
+output = "bench"
+
+[dependencies]
+tokio = { path = "../.." }

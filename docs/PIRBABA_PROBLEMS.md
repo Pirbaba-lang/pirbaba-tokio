@@ -612,3 +612,32 @@ creator chat instead. Extensions hit, honestly:
   linkage cost); fs permissions/metadata ext are raw
   chmod/stat syscalls with bare mode + sec/nsec
   scalars (no Permissions/Metadata/SystemTime types).
+
+## Step 9 note — no new problem (TK16 not filed)
+
+Step 9 (0.9.0) faced no new compiler/std problem
+beyond extensions of already-filed ones, so no TK16
+was filed; a no-new-problem note was sent to the
+creator chat instead. Extensions hit, honestly:
+
+- TK7: UDP options/multicast, dir_all recursion and
+  uid/gid are more raw syscalls (setsockopt ip_mreq,
+  mkdir/rmdir/unlink/getdents, setgid/setuid in the
+  forked child) because std has no lean socket/fs/
+  process surface for them.
+- TK12: env_remove can only delete a stored pair and
+  record the key — there is no inherited environment
+  (owned strings / environ access still missing), so
+  Tokio's remove-from-inherited semantics cannot be
+  expressed; uid/gid failure surfaces as exit 127,
+  not a spawn error value (TK11 shape).
+- TK10: create_dir_all/remove_dir_all walk borrowed
+  path bytes into own buffers (1000-byte cap); no
+  owned lekha path joining exists.
+- TK5: bench timing is millisecond-resolution
+  (clock_gettime ms), so sub-ms Tokio workloads make
+  ratios n/a — a std monotonic clock with ns
+  resolution would make the bench honest at small
+  scales.
+- TK2: stress/bench numbers measure poll-sleep
+  waiting where Tokio parks; no waker API yet.
