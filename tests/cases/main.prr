@@ -2156,7 +2156,7 @@ kaj mul() -> songkhya {
   dhoro copy10_n: songkhya = tokio_block_on(tokio_io_copy(TOKIO_IO_FS, fbuf10_h, TOKIO_IO_DUPLEX, tokio_duplex_a(dup10)));
   dhoro copy10_sum: songkhya = tokio_block_on_task(reader10);
   dhoro fbuf10_hc: songkhya = tokio_fs_close(fbuf10_h);
-  dhoro fbuf10_rm: songkhya = tokio_fs_remove_file("tokio-step10-bulk.bin");
+  dhoro fbuf10_rm: songkhya = tokio_fs_remove("tokio-step10-bulk.bin");
   dhoro v_copy10: songkhya = scenario("bulk_copy_chunk", copy10_n * 100000 + copy10_sum);
   total = total + 1; pass = pass + eq_num("bulk_copy_chunk", v_copy10, 25632640);
   dhoro handoff10: songkhya = tokio_mpsc_new(8);
