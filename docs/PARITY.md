@@ -1,9 +1,9 @@
-# Parity vs tokio 1.55.0 — Step 9 (0.9.0)
+# Parity vs tokio 1.55.0 — Step 10 (0.10.0)
 
 Honest matrix. Counts are API-area rows below, not
 upstream items: upstream `tokio/src` is 384 `.rs` files,
 ~112k lines (runtime/sync/time/task/io/net/fs/process/
-signal). Steps 1-9 cover runtime/task/time/sync core
+signal). Steps 1-10 cover runtime/task/time/sync core
 plus byte-io net/fs/duplex, process, signal, unix, DNS
 (IPv4 + IPv6 results), buffer io, split halves, socket
 options/addr, paused clock + start_paused builder
@@ -39,6 +39,14 @@ Step 9 verdict: CI run 51282155278 green on b11e26b,
 cases PASS 509/509, run_tests 7/7, oracle 118 exact
 + 1 divergence (119 scenarios), bench checksums
 exact 6/6 (docs/BENCH.md measured table).
+Step 10 verdict (perf, no new surface): CI run
+51283480743 green on d732c01, cases PASS 516/516,
+run_tests 7/7, oracle 122 exact + 1 divergence
+(123 scenarios), bench checksums exact 6/6;
+tcp_echo_buf 8110 -> 4 ms, mpsc 430 -> 133 ms,
+spawn_yield 96 -> 199 ms regressed (docs/BENCH.md).
+PARITY recount unchanged HAVE 16 / PARTIAL 32 /
+MISSING 6.
 
 ## HAVE (16)
 
@@ -117,7 +125,7 @@ exact 6/6 (docs/BENCH.md measured table).
   macros `#[tokio::main]`/`select!`/`join!`/`pin!`;
   tracing / `tokio-util` / `tokio-stream` / test utilities
 
-## Step 10 candidates
+## Step 11 candidates
 
 io AsyncFd clear_ready if TK14 moves; sync RAII
 guards if TK3/TK9 move; fs read_dir lekha names if

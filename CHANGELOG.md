@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.10.0 — Step 10: perf — bulk buffer io + adaptive wait tick + chunked copy (2026-12-23)
+
+- io: bulk buffer forms — one read/recv or write/send
+  syscall per chunk into/out of the caller io_buf for
+  tcp/fs/fd/unix/split; duplex ring drain/fill in one
+  sync pass; BufReader fill / BufWriter flush bulk;
+  copy/copy_bidirectional chunked (8 KiB buffer).
+- sync/time waits: adaptive wait tick at 50 wait sites
+  (bounded yields + sleep(0) spins inside a 1 ms wall
+  budget, then 1 ms poll-sleep; bounded so the Step 1
+  yield-starvation hang cannot recur; paused-clock /
+  child / signal waits keep plain sleep). TK2
+  mitigation, not a waker API.
+- 4 new oracle scenarios (bulk_tcp_buf, bulk_fs_buf,
+  bulk_copy_chunk, wait_handoff_mpsc); no new API
+  surface, PARITY unchanged HAVE 16 / PARTIAL 32 /
+  MISSING 6. No new compiler problem (TK16 not filed).
+- Step 10 verdict: CI run 51283480743 green on
+  d732c01 (first run 51283302063 red only on a wrong
+  fn name in cases; verdict check was then blocked by
+  a GitHub API rate limit and resumed after reset),
+  PASS 516/516, run_tests 7/7, oracle 122 exact + 1
+  divergence, bench checksums exact 6/6. Bench
+  before/after (docs/BENCH.md): tcp_echo_buf
+  8110 -> 4 ms, tcp_echo_byte 325 -> 11 ms, mpsc
+  430 -> 133 ms, yield_loop 16 -> 12 ms, timer
+  53 -> 54 ms, spawn_yield 96 -> 199 ms regressed
+  this run (wait-tick spin under contention).
+
 ## 0.9.0 — Step 9: UDP options/multicast + custom_flags/dir_all + env_remove/uid/gid + bench/stress (2026-12-23)
 
 - net: `UdpSocket` options — broadcast, TTL,

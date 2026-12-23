@@ -641,3 +641,15 @@ creator chat instead. Extensions hit, honestly:
   scales.
 - TK2: stress/bench numbers measure poll-sleep
   waiting where Tokio parks; no waker API yet.
+
+## Step 10 note (2026-12-23) — no new problem
+
+Perf slice only; TK16 not filed. TK2 mitigation:
+adaptive wait tick (bounded yields + sleep(0) inside
+1 ms, then poll-sleep) at 50 wait sites — mpsc bench
+430 -> 133 ms, but spawn_yield regressed 96 -> 199 ms
+this run (spin cost under 2,000-sender contention);
+a real waker/parking API (TK2) remains the fix.
+TK7/TK13 mitigation: bulk buffer io, one syscall per
+chunk — tcp_echo_buf 8110 -> 4 ms. Bench before/after
+in docs/BENCH.md (CI 51283480743).
