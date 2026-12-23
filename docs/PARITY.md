@@ -1,9 +1,9 @@
-# Parity vs tokio 1.55.0 — Step 10 (0.10.0)
+# Parity vs tokio 1.55.0 — Step 11 (0.11.0)
 
 Honest matrix. Counts are API-area rows below, not
 upstream items: upstream `tokio/src` is 384 `.rs` files,
 ~112k lines (runtime/sync/time/task/io/net/fs/process/
-signal). Steps 1-10 cover runtime/task/time/sync core
+signal). Steps 1-11 cover runtime/task/time/sync core
 plus byte-io net/fs/duplex, process, signal, unix, DNS
 (IPv4 + IPv6 results), buffer io, split halves, socket
 options/addr, paused clock + start_paused builder
@@ -13,7 +13,9 @@ v6, AsyncFd shape, owned-guard cells with RwLock
 downgrade, process env/cwd, read_line/lines,
 accept-with-peer-addr, UDP options/multicast,
 custom_flags, dir_all recursion, env_remove/uid/gid,
-bench-vs-Tokio and stress slices. **NOT parity, NOT 1.0 /
+bench-vs-Tokio and stress slices, wait-tick contention
+tuning, UDP split halves (extension — Tokio UdpSocket
+has no split). **NOT parity, NOT 1.0 /
 NOT_READY.**
 
 Legend: HAVE = behaviour present and CI-checked against
@@ -45,8 +47,19 @@ run_tests 7/7, oracle 122 exact + 1 divergence
 (123 scenarios), bench checksums exact 6/6;
 tcp_echo_buf 8110 -> 4 ms, mpsc 430 -> 133 ms,
 spawn_yield 96 -> 199 ms regressed (docs/BENCH.md).
-PARITY recount unchanged HAVE 16 / PARTIAL 32 /
-MISSING 6.
+Step 11 verdict: CI run 51299998996 green on
+3a1fbb2 (first run 51299697249 red only on oracle
+compile: Tokio has no set_multicast_if_v4, fixed via
+libc setsockopt in the oracle), cases PASS 538/538,
+run_tests 7/7, oracle 128 exact + 1 divergence
+(129 scenarios), bench checksums exact 10/10;
+spawn_yield 199 -> 102 ms recovered, mpsc
+133 -> 71 ms, new contention/udp/oneshot bench rows
+(docs/BENCH.md). PARITY recount unchanged
+HAVE 16 / PARTIAL 32 / MISSING 6 (UDP split widens
+the UdpSocket/split PARTIAL rows; multicast delivery
+scenario agreed exactly, value not exposed by the
+compare script so delivery is not claimed).
 
 ## HAVE (16)
 
@@ -90,9 +103,9 @@ MISSING 6.
 | metrics | counted spawn/block_on/abort only; uncounted spawn invisible; no per-worker metrics |
 | net TcpListener/TcpStream | loopback bind/accept/connect, accept with peer addr filled into a caller addr4/addr6 cell (oracle-checked loopback + peer port), byte read/write, try_read would-block, readable/writable poll, shutdown_write, peer/local addr packed IPv4 (oracle-checked); no (stream, SocketAddr) tuple return (TK1), byte-at-a-time, connect blocking-then-nonblock, raw syscalls (TK7) |
 | net TcpSocket + options | v4 socket_new/bind/connect + v6 socket6_new/bind_addr/bind_loopback/listen/connect_addr/connect_loopback, nodelay/keepalive/reuse_addr/reuse_port/linger/recv+send buffer sizes set+get, only_v6 set+get (oracle-checked echo + reuse; buffer sizes kernel-doubled so >= asserted); loopback-proven, options are fd-level on any socket cell, no SocketAddr type (TK15) |
-| io split halves | tcp/unix/duplex read/write half cells, wrong-direction -3, write-half shutdown EOF (oracle echo-checked); direction-tagged cells not owned types, close does not refcount/close the fd (TK13) |
+| io split halves | tcp/unix/duplex/udp read/write half cells, wrong-direction -3, write-half shutdown EOF (oracle echo-checked; UDP halves are an extension — Tokio UdpSocket has no split, Arc sharing checked for echo values); direction-tagged cells not owned types, close does not refcount/close the fd (TK13) |
 | time paused clock | explicit clock cell: pause/resume/advance/auto-advance, paused sleep/interval/timeout (oracle-checked vs test-util pause); plain tokio_sleep/interval/timeout stay real-time — no executor clock hook (TK13); auto-advance jumps to own deadline, not idle-detected |
-| net UdpSocket | loopback bind/send_to/recv_from/connect/send/recv byte datagrams, try_recv would-block, peer recorded, readable/writable poll (oracle echo-checked); options broadcast/TTL/multicast ttl+loop+interface, join/leave multicast v4 on loopback interface, recv/send buffer + reuse addr/port fd-level, bind_any (oracle-checked options + join/leave; buffer/reuse have no Tokio UdpSocket surface — socket2 shape); buffer send/recv are try_ sync only (TK8), raw syscalls (TK7); multicast datagram delivery not asserted |
+| net UdpSocket | loopback bind/send_to/recv_from/connect/send/recv byte datagrams, try_recv would-block, peer recorded, readable/writable poll (oracle echo-checked); options broadcast/TTL/multicast ttl+loop+interface, join/leave multicast v4 on loopback interface, recv/send buffer + reuse addr/port fd-level, bind_any (oracle-checked options + join/leave; buffer/reuse have no Tokio UdpSocket surface — socket2 shape); buffer send/recv are try_ sync only (TK8), raw syscalls (TK7); split halves extension (above); multicast delivery scenario exact vs oracle, delivered-or-not value not exposed |
 | io duplex + copy + buffer forms | bounded duplex pair, io::copy + copy_bidirectional, caller-buffer read_buf/try_read_buf/read_exact_buf/read_to_end_buf (capped)/write_buf/write_all_buf over tcp/fs/duplex/fd/unix/split (oracle-checked); byte-at-a-time under the buffer, counts packed into one songkhya, no AsyncRead/AsyncWrite/ReadBuf traits, read_to_end does not grow (TK13) |
 | io BufReader/BufWriter | buffered byte read/write + flush over tcp/fs/duplex, read_line byte form into caller io_buf (incl. \n, count yielded) + Lines next_line stripping \n/\r\n, -1 at EOF (oracle-checked); no lekha/String line result (TK10), long lines yielded in buf-sized pieces, writer flushes when buffer fills (Tokio: on next write), byte-at-a-time |
 | fs File + dir/metadata | create/open/read/write byte, size, seek, remove, create_dir/remove_dir + create_dir_all/remove_dir_all recursive (oracle-checked nested, symlink-safe), read_dir (count/name bytes/contains), metadata size/mode/permissions_mode/is_dir/is_file/is_symlink/uid/gid/mtime sec+nsec/nlink/ino, set_permissions + file set_permissions (chmod/fchmod), rename/copy/hard_link/symlink/read_link/symlink_metadata/try_exists/canonicalize into caller buffer, OpenOptions builder (read/write/append/truncate/create/create_new + unix mode/custom_flags ext, O_TRUNC effect oracle-checked), offset pread/pwrite byte+buffer, set_len, sync_all/sync_data (oracle-checked mode 0o600 create + 0o640 set + metadata ext bits; offset io is the std FileExt shape — Tokio fs itself has no read_at/write_at); byte-at-a-time, entry names not lekha values (TK10), canonicalize via /proc/self/fd readlink, read_dir single getdents call cap 256 entries, dir_all path cap 1000 bytes, no Permissions/Metadata/SystemTime value types (bare mode + sec/nsec scalars), raw syscalls (TK7) |
@@ -125,15 +138,14 @@ MISSING 6.
   macros `#[tokio::main]`/`select!`/`join!`/`pin!`;
   tracing / `tokio-util` / `tokio-stream` / test utilities
 
-## Step 11 candidates
+## Step 12 candidates
 
 io AsyncFd clear_ready if TK14 moves; sync RAII
 guards if TK3/TK9 move; fs read_dir lekha names if
 TK10 moves; process envs/args owned strings if TK12
-moves; net UdpSocket split halves + multicast
-delivery proof on a controlled interface; time
-Instant/Duration types if TK13 moves; JoinSet/
-spawn_blocking only if TK1/TK6 move upstream;
-SocketAddr type if TK15 moves; bench widening
-(sync contention, UDP echo) with the same
-checksum-asserted shape.
+moves; time Instant/Duration types if TK13 moves;
+JoinSet/spawn_blocking only if TK1/TK6 move upstream;
+SocketAddr type if TK15 moves; otherwise macros
+shape (select!/join! cell forms), task-local cell,
+coop budget cell, fs watch/inotify shape, TcpStream
+peek/ready forms, bench repeat-median harness.

@@ -91,3 +91,44 @@ meaningless (TK5) — the absolute ms is the number to
 watch, and it regressed. Remaining gap is still the
 waiting shape (TK2: no waker/parking API), not io.
 One CI run each side; runner noise applies.
+
+## Step 11 after (wait-tick tuning + bench widening)
+
+Step 11 run: CI 51299998996 on 3a1fbb2 (0.11.0),
+checksums exact 10/10. Change: wait tick spin cut
+from up to 36 ticks inside a 1 ms wall budget (with a
+clock_gettime + buffer alloc per tick) to 2 yields +
+2 sleep(0), then 1 ms poll-sleep. Pair handoffs need
+only a yield or two; under many-waiter contention
+sleeping waiters leave the ready queue. New workloads:
+mutex_contention (100 tasks x 20 lock/yield/unlock),
+semaphore_contention (200 tasks, 4 permits, yield
+held), udp_echo (300 loopback datagram round trips),
+oneshot_pingpong (2,000 spawn+yield+send/recv rounds).
+
+| bench | ops | Step 10 pirbaba ms | Step 11 pirbaba ms | Step 11 tokio ms | Step 11 ratio |
+|---|---:|---:|---:|---:|---:|
+| spawn_yield | 2000 | 199 | 102 | 0 | n/a (tokio <1ms) |
+| yield_loop | 20000 | 12 | 5 | 6 | 0.83x |
+| mpsc_throughput | 20000 | 133 | 71 | 1 | 71.00x |
+| tcp_echo_byte | 300 | 11 | 5 | 1 | 5.00x |
+| tcp_echo_buf | 6400 | 4 | 3 | 0 | n/a (tokio <1ms) |
+| timer_sleep1 | 50 | 53 | 53 | 103 | 0.51x |
+| mutex_contention | 2000 | — | 108 | 1 | 108.00x |
+| semaphore_contention | 200 | — | 55 | 0 | n/a (tokio <1ms) |
+| udp_echo | 300 | — | 4 | 1 | 4.00x |
+| oneshot_pingpong | 2000 | — | 17 | 1 | 17.00x |
+
+Reading, honestly: spawn_yield recovered 199 -> 102
+ms (back near the Step 9 pre-tick 96 ms; the Step 10
+regression was spin thrash, now removed) and every
+other pre-existing row improved or held this run
+(mpsc 133 -> 71, tcp byte 11 -> 5, yield 12 -> 5 —
+runner noise applies, one run each side). The new
+contention rows are the honest cost of poll-sleep
+waiting (TK2): mutex/semaphore waiters wake on a
+1 ms quantum where Tokio parks, so 2,000 contended
+lock rounds cost 108 ms. udp_echo and oneshot
+ping-pong are pair handoffs and stay in single/low
+double digits. Remaining gap is still the waiting
+shape (TK2: no waker/parking API), not io.

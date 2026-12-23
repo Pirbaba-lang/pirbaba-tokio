@@ -653,3 +653,20 @@ a real waker/parking API (TK2) remains the fix.
 TK7/TK13 mitigation: bulk buffer io, one syscall per
 chunk — tcp_echo_buf 8110 -> 4 ms. Bench before/after
 in docs/BENCH.md (CI 51283480743).
+
+## Step 11 note (2026-12-23) — no new problem
+
+Wait-tick tuning + bench widening + UDP split halves;
+TK16 not filed. TK2 mitigation tuned: spin cut from
+36 ticks/1 ms wall budget (clock alloc per tick) to
+2 yields + 2 sleep(0) then poll-sleep — spawn_yield
+199 -> 102 ms, mpsc 133 -> 71 ms (CI 51299998996,
+docs/BENCH.md); contended mutex/semaphore rows now
+measured (108 ms / 55 ms) and remain poll-sleep
+bound. A waker/parking API (TK2) and ns clock (TK5)
+remain the asks. UDP split halves are a documented
+extension (Tokio 1.55 UdpSocket has no split; Arc
+sharing oracle-checked for echo values); multicast
+delivery scenario agreed exactly with the oracle on
+the CI runner (compare script does not expose the
+value, so delivery itself is not claimed here).

@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.11.0 — Step 11: wait-tick contention tuning + bench widening + UDP split halves (2026-12-23)
+
+- sync/time waits: wait tick spin cut from up to 36
+  ticks inside a 1 ms wall budget (clock_gettime +
+  buffer alloc per tick) to 2 yields + 2 sleep(0),
+  then 1 ms poll-sleep. Step 10's spawn_yield
+  regression was spin thrash under 2,000-sender
+  contention; pair handoffs need only a yield or two.
+- bench widening: mutex_contention,
+  semaphore_contention, udp_echo, oneshot_pingpong
+  rows, checksums exact vs real Tokio (10/10).
+- net: UdpSocket split halves (direction cells, kind
+  TOKIO_IO_UDP in split/buffer layers, byte + buffer
+  forms, wrong-direction -3, shutdown -3) — a
+  documented extension: Tokio 1.55 UdpSocket has no
+  split(), Arc sharing is the upstream shape and was
+  oracle-checked for echo values. Multicast delivery
+  scenario added (exact vs oracle; value not exposed
+  by the compare script, delivery not claimed).
+  tokio_io_buf_data accessor. 1:1:1 aliases.
+- 6 new oracle scenarios (udp_split_echo,
+  udp_split_buf, multicast_delivery,
+  mutex_contention_wait, semaphore_contention_wait,
+  oneshot_pingpong_wait); PARITY unchanged
+  HAVE 16 / PARTIAL 32 / MISSING 6. No new compiler
+  problem (TK16 not filed).
+- Step 11 verdict: CI run 51299998996 green on
+  3a1fbb2 (first run 51299697249 red only on oracle
+  compile — Tokio has no set_multicast_if_v4, fixed
+  via libc setsockopt in the oracle; Pirbaba job was
+  green), PASS 538/538, run_tests 7/7, oracle
+  128 exact + 1 divergence (129 scenarios), bench
+  checksums exact 10/10. Bench before/after
+  (docs/BENCH.md): spawn_yield 199 -> 102 ms
+  recovered, mpsc 133 -> 71 ms, tcp_echo_byte
+  11 -> 5 ms, yield_loop 12 -> 5 ms, tcp_echo_buf
+  4 -> 3 ms, timer 53 -> 53 ms; new rows
+  mutex_contention 108 ms, semaphore_contention
+  55 ms, udp_echo 4 ms, oneshot_pingpong 17 ms
+  (Tokio 0-1 ms on the new rows; contention rows are
+  poll-sleep bound, TK2).
+
 ## 0.10.0 — Step 10: perf — bulk buffer io + adaptive wait tick + chunked copy (2026-12-23)
 
 - io: bulk buffer forms — one read/recv or write/send
