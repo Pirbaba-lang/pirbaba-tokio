@@ -572,9 +572,12 @@ kaj mul() -> songkhya {
   dhoro fsf: songkhya = tokio_fs_create("tokio-step3-size.txt");
   dhoro fs_w: songkhya = tokio_block_on(tokio_fs_write_byte(fsf, 65));
   total = total + 1; pass = pass + eq_num("fs_file_size", tokio_fs_file_size(fsf), 1);
-  total = total + 1; pass = pass + eq_num("fs_seek_start", tokio_fs_seek(fsf, 0), 0);
-  total = total + 1; pass = pass + eq_num("fs_read_after_seek", tokio_block_on(tokio_fs_read_byte(fsf)), 65);
-  dhoro fs_c: songkhya = tokio_fs_close(fsf);
+  dhoro fs_c0: songkhya = tokio_fs_close(fsf);
+  dhoro fsg: songkhya = tokio_fs_open("tokio-step3-size.txt");
+  dhoro fs_r1: songkhya = tokio_block_on(tokio_fs_read_byte(fsg));
+  total = total + 1; pass = pass + eq_num("fs_seek_start", tokio_fs_seek(fsg, 0), 0);
+  total = total + 1; pass = pass + eq_num("fs_read_after_seek", tokio_block_on(tokio_fs_read_byte(fsg)), 65);
+  dhoro fs_c: songkhya = tokio_fs_close(fsg);
   total = total + 1; pass = pass + eq_num("fs_remove", tokio_fs_remove("tokio-step3-size.txt"), 1);
   total = total + 1; pass = pass + eq_num("fs_open_missing", tokio_fs_open("tokio-step3-missing.txt"), 0);
   // Step 3 aliases
