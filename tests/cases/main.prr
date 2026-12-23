@@ -1614,7 +1614,7 @@ kaj mul() -> songkhya {
   dhoro dns6_out: songkhya = tokio_addr6_new(0, 0, 0, 0, 0);
   total = total + 1; pass = pass + eq_num("dns6_lookup_fill", tokio_lookup_host_ipv6("::1", 8080, dns6_out), 1);
   dhoro v_dns6: songkhya = scenario("dns6_loopback", tokio_addr6_is_loopback(dns6_out) * 1000 + tokio_addr6_port(dns6_out));
-  total = total + 1; pass = pass + eq_num("dns6_loopback", v_dns6, 1080);
+  total = total + 1; pass = pass + eq_num("dns6_loopback", v_dns6, 9080);
   total = total + 1; pass = pass + eq_num("dns6_group3", tokio_addr6_group(dns6_out, 3), 1);
   dhoro dns6_count: songkhya = tokio_lookup_host_ipv6_count("::1", 8080);
   dhoro bodlano dns6_count_ok: songkhya = 0;
