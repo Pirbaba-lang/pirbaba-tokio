@@ -444,3 +444,59 @@ Actual: Step 5 caps argv at 4 borrowed args and
 documents literals-only; env/cwd builders trimmed for
 the same reason. Ask: lean owned-string constructor +
 storage (with TK10's from-bytes constructor).
+
+### TK13 — no executor clock hook / trait-object io; paused clock and split halves are cell-shaped divergences
+
+Severity: medium.
+
+Step 6 copied three Tokio areas that need runtime or
+type-system hooks Pirbaba 0.13.1 does not expose:
+
+1. `time::pause`/`advance`: Tokio pauses the runtime
+   clock so every `sleep`/`interval`/`timeout` observes
+   virtual time, and auto-advance fires when the runtime
+   is idle. Pirbaba's executor `ghumo` sleep has no
+   clock hook and there is no idle notification, so
+   pirbaba-tokio ships an explicit clock cell taken only
+   by `tokio_time_paused_sleep/interval/timeout` forms;
+   plain `tokio_sleep` stays real-time while a clock
+   cell is paused, and auto-advance jumps to the
+   sleeper's own deadline instead of idle detection.
+2. `io::split` / `TcpStream::into_split`: owned
+   read/write half types that refcount the fd. With
+   scalar-only async params and no droppable-owned
+   handle in a cell (TK1/TK9/TK12), halves are
+   direction-tagged cells; closing a half cannot close
+   the fd when both halves drop.
+3. `AsyncRead`/`AsyncWrite`/`ReadBuf`: buffer forms
+   take kind+cell+caller-buffer cells (3 params, TK8);
+   `read_to_end` cannot grow a byte Vec leanly, so it
+   is capped at the caller buffer capacity.
+
+Minimal repro shape:
+
+```pirbaba
+byabohar alloc;
+byabohar tokio;
+ekshathe kaj sleeper() -> songkhya {
+  // No way for a library pause() to make this
+  // executor sleep observe virtual time:
+  ferot opekkha tokio_sleep(100);
+}
+kaj mul() -> songkhya {
+  dhoro clock: songkhya = tokio_time_paused_new();
+  dhoro adv: songkhya = tokio_time_advance(clock, 100);
+  // sleeper() above still waits 100 real ms.
+  ferot tokio_block_on(sleeper());
+}
+```
+
+Expected: an executor clock hook (pause/advance/
+auto-advance-on-idle) a runtime facade can drive, or
+std time with paused-clock support; owned split-half /
+trait-object io shapes. Actual: explicit clock cell +
+paused-only forms, direction-tagged split cells,
+capped read_to_end — all documented in PARITY.md.
+Ask: executor clock injection + idle callback;
+failing that, document that library-level paused time
+is inexpressible over `ghumo`.

@@ -10,7 +10,7 @@ Every compiler/std problem hit is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and
 forwarded to the Pirbaba creator chat.
 
-**Status: Step 5 (package 0.5.0, requires Pirbaba
+**Status: Step 6 (package 0.6.0, requires Pirbaba
 >= 0.13.1; 1.0 verdict NOT_READY, see
 [docs/PARITY.md](docs/PARITY.md)).** NOT parity. Pirbaba
 0.13.1 already ships a stackless executor, so Step 1 is a
@@ -61,6 +61,15 @@ Tokio-shaped facade over it:
   net `UnixListener`/`UnixStream` + `lookup_host`
   (getaddrinfo FFI), sync `Semaphore`
   acquire_many/try_acquire_many (TK11/TK12)
+- Step 6: io caller-buffer read/write forms
+  (`read_buf`/`read_exact_buf`/`read_to_end_buf`
+  capped/`write_all_buf`) + tcp/unix/duplex split
+  halves; net peer/local addr + `TcpSocket` options
+  (nodelay/keepalive/reuse/linger/buffer sizes);
+  time paused clock cell (pause/advance/auto-advance,
+  paused sleep/interval/timeout — plain sleep stays
+  real-time, TK13); fs rename/copy/hard_link/
+  symlink/read_link/canonicalize
 - English API names with Banglish + Bangla aliases
   (1:1:1), values carried are `songkhya` (i64) only
 
@@ -74,7 +83,7 @@ Tokio; wakeup cost is not Tokio's.
 
 CI is the only judge (no local builds): GitHub Actions
 installs released Pirbaba 0.13.1, builds demo + consumer
-+ counted in-binary cases, and diffs 75 scenario lines
++ counted in-binary cases, and diffs 91 scenario lines
 against a real-Tokio `=1.55.0` oracle
 (`tools/oracle`, CI only, not shipped). One divergence is
 asserted explicitly: `builder_workers_actual` is 1 here,

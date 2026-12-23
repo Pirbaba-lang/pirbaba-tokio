@@ -4,7 +4,7 @@ byabohar tokio;
 // Consumer proof: a downstream program using pirbaba-tokio
 // as a path dependency, exactly as an external user would.
 // Expected output:
-// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0
+// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1
 ekshathe kaj wait_all(os: songkhya, nt: songkhya, sem: songkhya) -> songkhya {
   dhoro v: songkhya = opekkha tokio_oneshot_recv(os);
   dhoro n: songkhya = opekkha tokio_notify_notified(nt);
@@ -40,6 +40,16 @@ kaj mul() -> songkhya {
   dhoro cmd: songkhya = tokio_command_new("/bin/true");
   dhoro child: songkhya = tokio_command_spawn(cmd);
   dhoro process_v: songkhya = tokio_block_on(tokio_child_wait(child));
+  dhoro dup6: songkhya = tokio_duplex_new(4);
+  dhoro wbuf6: songkhya = tokio_io_buf_new(2);
+  dhoro wbuf6_p1: songkhya = tokio_io_buf_push_byte(wbuf6, 20);
+  dhoro wbuf6_p2: songkhya = tokio_io_buf_push_byte(wbuf6, 22);
+  dhoro wbuf6_w: songkhya = tokio_block_on(tokio_io_write_all_buf(TOKIO_IO_DUPLEX, tokio_duplex_a(dup6), wbuf6));
+  dhoro rbuf6: songkhya = tokio_io_buf_new(2);
+  dhoro rbuf6_n: songkhya = tokio_block_on(tokio_io_read_exact_buf(TOKIO_IO_DUPLEX, tokio_duplex_b(dup6), rbuf6));
+  dhoro buf_v: songkhya = tokio_io_buf_sum(rbuf6);
+  dhoro clock6: songkhya = tokio_time_paused_new();
+  dhoro paused_v: songkhya = tokio_time_is_paused(clock6);
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -59,6 +69,10 @@ kaj mul() -> songkhya {
   dhoro q: songkhya = songkhya_chhapao(dns_ok);
   dhoro r: songkhya = chhapao(" process=");
   dhoro s: songkhya = songkhya_chhapao(process_v);
+  dhoro t: songkhya = chhapao(" buf=");
+  dhoro u: songkhya = songkhya_chhapao(buf_v);
+  dhoro v: songkhya = chhapao(" paused=");
+  dhoro w: songkhya = songkhya_chhapao(paused_v);
   dhoro o: songkhya = chhapao_line("");
   ferot 0;
 }

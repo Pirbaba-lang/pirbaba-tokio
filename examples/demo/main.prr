@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -133,6 +133,23 @@ kaj mul() -> songkhya {
   dhoro process_exit: songkhya = tokio_block_on(tokio_child_wait(child));
   dhoro sem5: songkhya = tokio_semaphore_new(3);
   dhoro semmany_v: songkhya = tokio_block_on(tokio_semaphore_acquire_many(sem5, 3));
+  dhoro dup6: songkhya = tokio_duplex_new(8);
+  dhoro wbuf6: songkhya = tokio_io_buf_new(2);
+  dhoro wbuf6_p1: songkhya = tokio_io_buf_push_byte(wbuf6, 20);
+  dhoro wbuf6_p2: songkhya = tokio_io_buf_push_byte(wbuf6, 22);
+  dhoro wbuf6_w: songkhya = tokio_block_on(tokio_io_write_all_buf(TOKIO_IO_DUPLEX, tokio_duplex_a(dup6), wbuf6));
+  dhoro rbuf6: songkhya = tokio_io_buf_new(2);
+  dhoro rbuf6_n: songkhya = tokio_block_on(tokio_io_read_exact_buf(TOKIO_IO_DUPLEX, tokio_duplex_b(dup6), rbuf6));
+  dhoro buf_v: songkhya = tokio_io_buf_sum(rbuf6);
+  dhoro dup6b: songkhya = tokio_duplex_new(8);
+  dhoro split6: songkhya = tokio_duplex_split(tokio_duplex_a(dup6b));
+  dhoro split6_w: songkhya = tokio_block_on(tokio_split_write_byte(tokio_split_write_half(split6), 42));
+  dhoro split_v: songkhya = tokio_block_on(tokio_duplex_read_byte(tokio_duplex_b(dup6b)));
+  dhoro clock6: songkhya = tokio_time_paused_new();
+  dhoro clock6_auto: songkhya = tokio_time_set_auto_advance(clock6, 1);
+  dhoro clock6_t0: songkhya = tokio_time_paused_now_ms(clock6);
+  dhoro clock6_sleep: songkhya = tokio_block_on(tokio_time_paused_sleep(clock6, 500));
+  dhoro paused_v: songkhya = tokio_time_paused_now_ms(clock6) - clock6_t0;
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -153,6 +170,12 @@ kaj mul() -> songkhya {
   dhoro s: songkhya = songkhya_chhapao(process_v);
   dhoro t: songkhya = chhapao(" semmany=");
   dhoro u: songkhya = songkhya_chhapao(semmany_v);
+  dhoro v: songkhya = chhapao(" buf=");
+  dhoro w: songkhya = songkhya_chhapao(buf_v);
+  dhoro x: songkhya = chhapao(" split=");
+  dhoro y: songkhya = songkhya_chhapao(split_v);
+  dhoro z: songkhya = chhapao(" paused=");
+  dhoro aa: songkhya = songkhya_chhapao(paused_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

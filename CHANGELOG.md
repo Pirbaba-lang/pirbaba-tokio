@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 — Step 6: buffer io + split halves + socket options/addr + paused clock + fs rename/copy/symlink (2026-12-23)
+
+- io: caller-buffer forms `read_buf`/`try_read_buf`/
+  `read_exact_buf` (target length)/`read_to_end_buf`
+  (capped at buffer capacity)/`write_buf`/
+  `write_all_buf` over tcp/fs/duplex/fd/unix/split,
+  oracle-checked; split halves for tcp/unix/duplex
+  (direction-tagged cells, wrong-direction -3,
+  write-half shutdown EOF), oracle echo-checked.
+- net: peer/local addr packed IPv4; `TcpSocket`
+  new/bind/connect with nodelay/keepalive/reuse_addr/
+  linger/recv+send buffer size options set+get,
+  oracle-checked (buffer sizes >= asserted, kernel
+  doubles them).
+- time: paused clock cell — pause/resume/advance/
+  auto-advance, paused sleep/interval/timeout,
+  oracle-checked against real Tokio test-util pause;
+  plain sleep/interval/timeout stay real-time (no
+  executor clock hook, TK13).
+- fs: rename/copy/hard_link/symlink/read_link/
+  symlink_metadata/try_exists/canonicalize into a
+  caller buffer (/proc/self/fd readlink),
+  oracle-checked.
+- Trimmed, not faked: AsyncRead/AsyncWrite/ReadBuf
+  traits, owned split-half fd refcount, growable
+  read_to_end, start_paused builder, IPv6.
+- New Pirbaba problem TK13 logged for the creator
+  chat.
+- Step 5 verdict was CI run 51277037728 green,
+  PASS 214/214, oracle 74 exact + 1 divergence.
+
 ## 0.5.0 — Step 5: process + signal + stdio/copy_bidirectional + Unix/DNS + acquire_many (2026-12-23)
 
 - process: `Command`/`Child` over fork/execve/wait4 —

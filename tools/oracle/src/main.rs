@@ -827,5 +827,283 @@ fn main() {
             term.recv().await.unwrap();
             scenario("signal_terminate_recv", 15);
         }
+        // ---- Step 6 scenarios ----
+        // io_buf_duplex_exact
+        {
+            let (mut a, mut b) = duplex(8);
+            a.write_all(&[10, 20, 30]).await.unwrap();
+            let mut buf = [0u8; 3];
+            b.read_exact(&mut buf).await.unwrap();
+            scenario(
+                "io_buf_duplex_exact",
+                buf.iter().map(|x| *x as i64).sum::<i64>() * 10 + buf.len() as i64,
+            );
+        }
+        // io_read_buf_partial
+        {
+            let (mut a, mut b) = duplex(8);
+            a.write_all(&[7, 8, 9]).await.unwrap();
+            let mut buf = [0u8; 2];
+            let n1 = b.read(&mut buf).await.unwrap() as i64;
+            let sum1: i64 = buf[..n1 as usize].iter().map(|x| *x as i64).sum();
+            let mut buf2 = [0u8; 2];
+            let n2 = b.read(&mut buf2).await.unwrap() as i64;
+            scenario(
+                "io_read_buf_partial",
+                n1 * 10000 + sum1 * 100 + n2 * 10 + buf2[0] as i64,
+            );
+        }
+        // io_read_to_end
+        {
+            let (mut a, mut b) = duplex(8);
+            a.write_all(&[5, 6]).await.unwrap();
+            a.shutdown().await.unwrap();
+            let mut buf = Vec::new();
+            let n = b.read_to_end(&mut buf).await.unwrap() as i64;
+            scenario(
+                "io_read_to_end",
+                n * 100 + buf.iter().map(|x| *x as i64).sum::<i64>(),
+            );
+        }
+        // io_buf_fs_exact
+        {
+            tokio::fs::write("tokio-step6-buf.txt", [20u8, 22])
+                .await
+                .unwrap();
+            let mut f = tokio::fs::File::open("tokio-step6-buf.txt")
+                .await
+                .unwrap();
+            let mut buf = [0u8; 2];
+            f.read_exact(&mut buf).await.unwrap();
+            scenario(
+                "io_buf_fs_exact",
+                buf.iter().map(|x| *x as i64).sum::<i64>() * 10 + buf.len() as i64,
+            );
+            let _ = tokio::fs::remove_file("tokio-step6-buf.txt").await;
+        }
+        // split_duplex
+        {
+            let (a, mut b) = duplex(8);
+            let (_r, mut w) = tokio::io::split(a);
+            w.write_all(&[20, 22]).await.unwrap();
+            let mut buf = [0u8; 2];
+            b.read_exact(&mut buf).await.unwrap();
+            w.shutdown().await.unwrap();
+            let mut one = [0u8; 1];
+            let eof = b.read(&mut one).await.unwrap() as i64;
+            scenario(
+                "split_duplex",
+                buf.iter().map(|x| *x as i64).sum::<i64>() * 10 + eof,
+            );
+        }
+        // tcp_peer_local_addr + split_tcp_echo
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                let mut extra = [0u8; 1];
+                let _ = stream.read(&mut extra).await.unwrap();
+            });
+            let client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let mut bits = 0i64;
+            if client.peer_addr().unwrap().ip().to_string() == "127.0.0.1" {
+                bits += 4;
+            }
+            if client.peer_addr().unwrap().port() == port {
+                bits += 2;
+            }
+            if client.local_addr().unwrap().ip().to_string() == "127.0.0.1" {
+                bits += 1;
+            }
+            scenario("tcp_peer_local_addr", bits);
+            let (mut r, mut w) = client.into_split();
+            w.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            r.read_exact(&mut reply).await.unwrap();
+            scenario("split_tcp_echo", reply[0] as i64);
+            w.shutdown().await.unwrap();
+            server.await.unwrap();
+        }
+        // split_unix_echo
+        {
+            use tokio::net::{UnixListener, UnixStream};
+            let path = "tokio-step6.sock";
+            let _ = std::fs::remove_file(path);
+            let listener = UnixListener::bind(path).unwrap();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                let mut extra = [0u8; 1];
+                let _ = stream.read(&mut extra).await.unwrap();
+            });
+            let client = UnixStream::connect(path).await.unwrap();
+            let (mut r, mut w) = client.into_split();
+            w.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            r.read_exact(&mut reply).await.unwrap();
+            scenario("split_unix_echo", reply[0] as i64);
+            w.shutdown().await.unwrap();
+            server.await.unwrap();
+            let _ = std::fs::remove_file(path);
+        }
+        // tcp_socket_options + tcp_socket_connect_echo
+        {
+            use tokio::net::TcpSocket;
+            let sock = TcpSocket::new_v4().unwrap();
+            sock.set_nodelay(true).unwrap();
+            sock.set_keepalive(true).unwrap();
+            sock.set_reuseaddr(true).unwrap();
+            sock.set_linger(Some(Duration::from_secs(5))).unwrap();
+            sock.set_recv_buffer_size(8192).unwrap();
+            sock.set_send_buffer_size(8192).unwrap();
+            let rb_ok = if sock.recv_buffer_size().unwrap() >= 8192 { 1 } else { 0 };
+            let sb_ok = if sock.send_buffer_size().unwrap() >= 8192 { 1 } else { 0 };
+            scenario(
+                "tcp_socket_options",
+                sock.nodelay().unwrap() as i64 * 100000
+                    + sock.keepalive().unwrap() as i64 * 10000
+                    + sock.reuseaddr().unwrap() as i64 * 1000
+                    + sock.linger().unwrap().unwrap().as_secs() as i64 * 100
+                    + rb_ok * 10
+                    + sb_ok,
+            );
+            sock.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                let mut extra = [0u8; 1];
+                let _ = stream.read(&mut extra).await.unwrap();
+            });
+            let mut stream = sock
+                .connect(format!("127.0.0.1:{port}").parse().unwrap())
+                .await
+                .unwrap();
+            stream.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            stream.read_exact(&mut reply).await.unwrap();
+            scenario("tcp_socket_connect_echo", reply[0] as i64);
+            stream.shutdown().await.unwrap();
+            server.await.unwrap();
+        }
+        // time_paused_sleep / interval / timeout
+        {
+            tokio::time::pause();
+            let (tx, mut rx) = mpsc::channel::<i64>(4);
+            let task = tokio::spawn(async move {
+                sleep(Duration::from_millis(100)).await;
+                tx.send(42).await.unwrap();
+            });
+            tokio::time::advance(Duration::from_millis(60)).await;
+            let before = match rx.try_recv() {
+                Ok(v) => v,
+                Err(_) => -1,
+            };
+            tokio::time::advance(Duration::from_millis(40)).await;
+            let after = rx.recv().await.unwrap();
+            task.await.unwrap();
+            scenario("time_paused_sleep", (before + 1) * 100 + after);
+            let mut iv = interval(Duration::from_millis(50));
+            iv.tick().await;
+            tokio::time::advance(Duration::from_millis(50)).await;
+            iv.tick().await;
+            tokio::time::advance(Duration::from_millis(50)).await;
+            iv.tick().await;
+            scenario("time_paused_interval", 123);
+            let ready_v = timeout(Duration::from_millis(100), std::future::ready(7i64))
+                .await
+                .unwrap();
+            let to_task = tokio::spawn(timeout(
+                Duration::from_millis(100),
+                sleep(Duration::from_millis(1000)),
+            ));
+            tokio::time::advance(Duration::from_millis(100)).await;
+            let to = to_task.await.unwrap();
+            let to_code = if to.is_err() { 1 } else { 0 };
+            scenario("time_paused_timeout", ready_v * 10 + to_code);
+            tokio::time::resume();
+        }
+        // fs_rename_copy
+        {
+            for p in ["tokio-step6-a.txt", "tokio-step6-b.txt", "tokio-step6-c.txt"] {
+                let _ = tokio::fs::remove_file(p).await;
+            }
+            tokio::fs::write("tokio-step6-a.txt", [20u8, 22])
+                .await
+                .unwrap();
+            let copied = tokio::fs::copy("tokio-step6-a.txt", "tokio-step6-b.txt")
+                .await
+                .unwrap() as i64;
+            tokio::fs::rename("tokio-step6-b.txt", "tokio-step6-c.txt")
+                .await
+                .unwrap();
+            let size = tokio::fs::metadata("tokio-step6-c.txt")
+                .await
+                .unwrap()
+                .len() as i64;
+            let data = tokio::fs::read("tokio-step6-c.txt").await.unwrap();
+            scenario(
+                "fs_rename_copy",
+                copied * 10000
+                    + 1000
+                    + size * 100
+                    + data.iter().map(|x| *x as i64).sum::<i64>(),
+            );
+            let _ = tokio::fs::remove_file("tokio-step6-a.txt").await;
+            let _ = tokio::fs::remove_file("tokio-step6-c.txt").await;
+        }
+        // fs_symlink
+        {
+            let _ = tokio::fs::remove_file("tokio-step6-target.txt").await;
+            let _ = tokio::fs::remove_file("tokio-step6-link.txt").await;
+            tokio::fs::write("tokio-step6-target.txt", [42u8])
+                .await
+                .unwrap();
+            tokio::fs::symlink("tokio-step6-target.txt", "tokio-step6-link.txt")
+                .await
+                .unwrap();
+            let lmeta = tokio::fs::symlink_metadata("tokio-step6-link.txt")
+                .await
+                .unwrap();
+            let smeta = tokio::fs::metadata("tokio-step6-link.txt").await.unwrap();
+            let link = tokio::fs::read_link("tokio-step6-link.txt").await.unwrap();
+            let link_len = link.to_string_lossy().len() as i64;
+            scenario(
+                "fs_symlink",
+                1000 + lmeta.file_type().is_symlink() as i64 * 100
+                    + smeta.is_file() as i64 * 10
+                    + link_len
+                    - 12,
+            );
+        }
+        // fs_canonicalize
+        {
+            let canon = tokio::fs::canonicalize("tokio-step6-target.txt")
+                .await
+                .unwrap();
+            let s = canon.to_string_lossy().to_string();
+            let mut bits = 0i64;
+            if s.starts_with('/') {
+                bits += 100;
+            }
+            if s.len() > 22 {
+                bits += 10;
+            }
+            if s.ends_with('t') {
+                bits += 1;
+            }
+            scenario("fs_canonicalize", bits);
+            let _ = tokio::fs::remove_file("tokio-step6-link.txt").await;
+            let _ = tokio::fs::remove_file("tokio-step6-target.txt").await;
+        }
     });
 }
