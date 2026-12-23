@@ -1,0 +1,11 @@
+pirbaba-tokio is an independent reimplementation of the
+behaviour and API shape of Tokio (the async runtime for
+Rust), written in Pirbaba for dogfooding. No Rust source
+was copied. It is not affiliated with or endorsed by the
+Tokio project or its contributors.
+
+Upstream reference: tokio 1.55.0 @ 5fb19a83,
+https://github.com/tokio-rs/tokio, MIT,
+Copyright (c) Tokio Contributors.
+
+pirbaba-tokio itself is MIT; see LICENSE.

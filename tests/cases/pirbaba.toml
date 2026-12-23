@@ -1,0 +1,8 @@
+[package]
+name = "tokio-cases"
+version = "0.1.0"
+entry = "main.prr"
+output = "tokio-cases"
+
+[dependencies]
+tokio = { path = "../.." }

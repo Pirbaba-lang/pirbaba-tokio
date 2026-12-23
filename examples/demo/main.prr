@@ -1,0 +1,83 @@
+byabohar alloc;
+byabohar io;
+byabohar tokio;
+// Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
+// spawn, sleep ordering, mpsc, mutex, timeout.
+// Expected output:
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1
+ekshathe kaj add_later(x: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha tokio_ready(x + 1);
+  ferot y * 2;
+}
+ekshathe kaj sleep_then_send(cell: songkhya, ms: songkhya, v: songkhya) -> songkhya {
+  dhoro z: songkhya = opekkha tokio_sleep(ms);
+  ferot opekkha tokio_mpsc_send(cell, v);
+}
+ekshathe kaj sleep_order(cell: songkhya) -> songkhya {
+  dhoro t1: KajDol<songkhya> = tokio_spawn(sleep_then_send(cell, 30, 1));
+  dhoro t2: KajDol<songkhya> = tokio_spawn(sleep_then_send(cell, 10, 2));
+  dhoro t3: KajDol<songkhya> = tokio_spawn(sleep_then_send(cell, 20, 3));
+  dhoro a: songkhya = opekkha tokio_mpsc_recv(cell);
+  dhoro b: songkhya = opekkha tokio_mpsc_recv(cell);
+  dhoro c: songkhya = opekkha tokio_mpsc_recv(cell);
+  dhoro d: songkhya = opekkha t1;
+  dhoro e: songkhya = opekkha t2;
+  dhoro f: songkhya = opekkha t3;
+  ferot a * 100 + b * 10 + c;
+}
+ekshathe kaj produce(cell: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= 5 {
+    dhoro ok: songkhya = opekkha tokio_mpsc_send(cell, i);
+    i = i + 1;
+  }
+  dhoro d: songkhya = tokio_mpsc_sender_drop(cell);
+  ferot 5;
+}
+ekshathe kaj consume(cell: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_mpsc_recv(cell);
+    jodi v == -1 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj mutex_inc(cell: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_mutex_lock(cell);
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  dhoro u: songkhya = tokio_mutex_unlock(cell, v + 1);
+  ferot v + 1;
+}
+ekshathe kaj mutex_demo(cell: songkhya) -> songkhya {
+  dhoro t1: KajDol<songkhya> = tokio_spawn(mutex_inc(cell));
+  dhoro t2: KajDol<songkhya> = tokio_spawn(mutex_inc(cell));
+  dhoro a: songkhya = opekkha t1;
+  dhoro b: songkhya = opekkha t2;
+  ferot tokio_mutex_value(cell);
+}
+kaj mul() -> songkhya {
+  dhoro rt: Runtime = tokio_runtime_new_current_thread();
+  dhoro spawn_v: songkhya = tokio_block_on_task(tokio_runtime_spawn(&rt, add_later(10)));
+  dhoro order_cell: songkhya = tokio_mpsc_new(8);
+  dhoro order_v: songkhya = tokio_runtime_block_on(&rt, sleep_order(order_cell));
+  dhoro mp: songkhya = tokio_mpsc_new(2);
+  dhoro prod: KajDol<songkhya> = tokio_spawn(produce(mp));
+  dhoro mpsc_v: songkhya = tokio_block_on(consume(mp));
+  dhoro prod_v: songkhya = tokio_block_on_task(prod);
+  dhoro mx: songkhya = tokio_mutex_new(40);
+  dhoro mutex_v: songkhya = tokio_block_on(mutex_demo(mx));
+  dhoro timeout_v: songkhya = tokio_block_on(tokio_timeout(5, tokio_sleep(50)));
+  dhoro a: songkhya = chhapao("demo: spawn=");
+  dhoro b: songkhya = songkhya_chhapao(spawn_v);
+  dhoro c: songkhya = chhapao(" order=");
+  dhoro d: songkhya = songkhya_chhapao(order_v);
+  dhoro e: songkhya = chhapao(" mpsc=");
+  dhoro f: songkhya = songkhya_chhapao(mpsc_v);
+  dhoro g: songkhya = chhapao(" mutex=");
+  dhoro h: songkhya = songkhya_chhapao(mutex_v);
+  dhoro i: songkhya = chhapao(" timeout=");
+  dhoro j: songkhya = songkhya_chhapao(timeout_v);
+  dhoro k: songkhya = chhapao_line("");
+  ferot 0;
+}

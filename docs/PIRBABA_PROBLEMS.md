@@ -1,0 +1,154 @@
+# Pirbaba problems faced building pirbaba-tokio
+
+Protocol: minimal repro, expected vs actual, version,
+severity, workaround. Forwarded to the Pirbaba creator
+chat (queued; must not derail its current priority);
+this repo never patches the compiler. All on released
+Pirbaba **0.13.1**.
+
+Repro status, honestly: TK1-TK3 and TK5 are confirmed
+against `LANGUAGE.md` §8a of the compiler repo and by
+the design they forced in `src/lib.prr`; the repro
+snippets below are the Tokio-shaped code that cannot be
+expressed, not programs run in this repo's CI (CI-only
+law, and a repro that must fail to compile does not
+belong in the shipped build). The creator chat can
+compile each snippet directly. TK4 is confirmed by
+§8a's documented sentinel and by this repo's cases.
+
+Inherited context (already reported elsewhere, not
+re-filed): CL36 impl-method cap (lean std imports),
+CL45 `boraddo` contents unspecified (explicit zeroing).
+
+## Step 1
+
+### TK1 — Future/Task cannot be struct fields/payloads; no JoinHandle<T>, no generic spawn, scalar payloads only
+
+Severity: high (shapes the whole API).
+
+Tokio's core handle is `JoinHandle<T>`: a struct wrapping
+the task, with `abort(&self)`, `is_finished()`, and
+`await` yielding `Result<T, JoinError>`. In Pirbaba
+0.13.1, `Future<T>`/`Task<T>` cannot be struct fields,
+payloads, array elements, generic arguments or
+references (§8a), async fns are not generic, and `T`
+must be scalar. Minimal repro of the wanted shape:
+
+```pirbaba
+kathamo JoinHandle { gopon task: KajDol<songkhya> }
+ekshathe kaj spawn_generic<T>(fut: Bhabishyat<T>) -> T {
+  ferot opekkha fut;
+}
+```
+
+Expected (Tokio shape): both expressible.
+Actual: neither is; the bare `KajDol<songkhya>` must be
+the handle, `tokio_abort` consumes it (Tokio abort takes
+`&self`, so abort-then-await-the-JoinError is
+inexpressible), and every channel/mutex value is
+`songkhya` only.
+Workaround: facade functions over bare `KajDol` and bare
+cell addresses; documented in docs/PARITY.md.
+Ask: allow Future/Task as struct fields (at least
+private, move-only), or bless a JoinHandle-shaped
+builtin; generic async fn / non-scalar T would unlock
+typed channels.
+
+### TK2 — No user-visible poll/waker API; sync waiting must poll-yield
+
+Severity: high (semantics + cost).
+
+Tokio sync primitives park the task and wake it via
+`Waker`. Pirbaba §8a: "no user-visible poll/waker API".
+Minimal repro of the wanted shape:
+
+```pirbaba
+ekshathe kaj wait_cell(cell: songkhya) -> songkhya {
+  // wanted: register current waker on cell, return Pending;
+  // sender wakes exactly this task.
+  ferot opekkha park_on(cell);
+}
+```
+
+Expected: a park/wake primitive (or poll fn with waker).
+Actual: only yield/sleep/select/task-completion wake a
+task, so oneshot/mpsc/Notify/Mutex/Semaphore waits are
+`jotokkhon ... { opekkha chharo(); }` poll-yield loops.
+Observable results match the oracle; wakeup cost and
+fairness do not, and a busy cell spins the executor.
+Workaround: poll-yield cells (FIFO ticket for Notify).
+Ask: expose waker registration (e.g. `park(cell)` /
+`wake(cell)` builtins) or a user poll API.
+
+### TK3 — Async fn return is scalar-only; no RAII Mutex guard
+
+Severity: medium.
+
+Tokio `Mutex::lock().await` returns `MutexGuard<'_, T>`
+whose drop unlocks. Async fns return scalars only, so:
+
+```pirbaba
+kathamo MutexGuard { gopon cell: songkhya }
+ekshathe kaj lock(cell: songkhya) -> MutexGuard {
+  ferot MutexGuard { cell: cell };
+}
+```
+
+Expected: guard struct returnable from async fn, drop
+unlocks. Actual: inexpressible; `tokio_mutex_lock`
+yields the i64 value and unlock is an explicit
+`tokio_mutex_unlock(cell, new_value)` call — forgetting
+it deadlocks the cell, and cancellation while holding
+the lock never unlocks.
+Workaround: explicit unlock, documented.
+Ask: non-scalar async return (at least handle structs),
+ideally with drop-on-cancel.
+
+### TK4 — Cancelled/timeout/closed all collapse to the -1 sentinel
+
+Severity: medium.
+
+§8a: await/block_on on a cancelled task yields `-1`.
+The same sentinel is the only encoding available for
+timeout-elapsed, oneshot-closed, mpsc-closed-drained in
+this facade, because there is no `Result<T, E>` async
+return (TK3). Minimal repro:
+
+```pirbaba
+ekshathe kaj neg() -> songkhya { ferot 0 - 1; }
+kaj mul() -> songkhya {
+  // both print -1; indistinguishable
+  ferot chaliye_dao(bachai2(neg(), ghumo(50)));
+}
+```
+
+Expected: distinguishable outcomes (Tokio:
+`Result<T, Elapsed>` / `JoinError::is_cancelled`).
+Actual: `-1` for elapsed, cancelled, closed, and a
+genuine -1 value. Cases in this repo assert the
+sentinel and document the ambiguity; state-query
+functions (`tokio_oneshot_state`, `tokio_mpsc_is_closed`)
+partially disambiguate channels, not timeout/cancel.
+Ask: a status query for tasks (is_cancelled/is_finished)
+or Result-shaped async return.
+
+### TK5 — No std monotonic clock; Instant::now needs a raw syscall
+
+Severity: low-medium.
+
+Tokio `time::Instant::now()` is core API. Pirbaba
+0.13.1 std has no public clock function (searched
+`std/*.prr`: only TLS-internal `tls_core_now_ms` and
+file mtimes). Minimal repro: there is no std call to
+write; the facade uses
+
+```pirbaba
+onirapod { dhoro r: songkhya = syscall(228, 1, buf, 0); }
+```
+
+(clock_gettime CLOCK_MONOTONIC, Linux x86-64 number
+228 — non-portable, unsafe, leaks a 16-byte buffer per
+call.) Expected: `std` monotonic `now_ms()` (and
+ideally wall clock) in all three spellings.
+Workaround: raw syscall in `tokio_instant_now_ms`.
+Ask: add std clock; every timeout/deadline user needs it.

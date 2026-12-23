@@ -1,0 +1,520 @@
+// pirbaba-tokio — a Pirbaba copy/dogfood of tokio-rs/tokio
+// (async runtime), Step 1 core only (0.1.0). Independent
+// reimplementation for Pirbaba dogfooding; no Rust source
+// copied, not affiliated with the Tokio project. Upstream
+// reference: tokio 1.55.0 @ 5fb19a83 (MIT, Copyright (c)
+// Tokio Contributors). NOT parity, NOT 1.0 / NOT_READY;
+// see docs/PARITY.md for the honest have/partial/missing
+// matrix and docs/PIRBABA_PROBLEMS.md for compiler
+// problems hit (TK1...).
+//
+// Design: Pirbaba 0.13.1 already ships a stackless
+// executor (ekshathe kaj / Bhabishyat / KajDol, dol_chalu,
+// chaliye_dao, ghumo, chharo, bachai2/3/4, kaj_batil).
+// Step 1 is a Tokio-shaped facade over that executor:
+// Runtime/Builder handles, spawn/block_on/abort/detach,
+// yield_now/sleep/ready/timeout, Instant::now (ms), and
+// sync primitives (oneshot, bounded mpsc, Notify, Mutex,
+// Semaphore) as own cells.
+//
+// Why cells are bare songkhya handles, not structs:
+// Pirbaba async fns take scalar params only and
+// Future/Task cannot be struct fields (TK1/TK2), so an
+// async wait entry point can only receive the cell
+// address. Sync primitives therefore hand out the cell
+// address directly; Runtime/Builder (sync-only) are
+// handle structs over word buffers, the pirbaba-clap /
+// pirbaba-syn pattern. Values carried are songkhya (i64)
+// only in Step 1 — no generics over payload (TK1).
+//
+// Waiting is cooperative poll-yield: there is no
+// user-visible poll/waker API in Pirbaba 0.13.1 (TK2),
+// so a waiting task re-checks its cell after each
+// chharo() instead of parking like Tokio. Observable
+// results match; wakeup cost does not.
+//
+// Lean std imports only (clap CL36 method-cap budget).
+byabohar alloc;
+
+// ---- runtime kinds (tokio::runtime::Builder flavours) ----
+sthir TOKIO_RUNTIME_CURRENT_THREAD: songkhya = 1;
+sthir TOKIO_RUNTIME_MULTI_THREAD: songkhya = 2;
+sthir tokio_runtime_bortoman: songkhya = 1;
+sthir tokio_runtime_bohu: songkhya = 2;
+স্থির টোকিও_রানটাইম_বর্তমান: সংখ্যা = ১;
+স্থির টোকিও_রানটাইম_বহু: সংখ্যা = ২;
+
+// ---- channel / cell states ----
+sthir TOKIO_EMPTY: songkhya = 0;
+sthir TOKIO_SENT: songkhya = 1;
+sthir TOKIO_CLOSED: songkhya = 2;
+sthir TOKIO_FULL: songkhya = 3;
+
+// ---- word-buffer helpers (syn pattern) ----
+shorashori kaj tk_w(buf: songkhya, idx: songkhya) -> songkhya {
+  jodi buf == 0 { ferot 0; }
+  onirapod { ferot poro64(buf, idx); }
+}
+shorashori kaj tk_wset(buf: songkhya, idx: songkhya, v: songkhya) -> songkhya {
+  jodi buf == 0 { ferot 0; }
+  onirapod { dhoro r: songkhya = lekho64(buf, idx, v); ferot v; }
+}
+// zeroed word buffer; boraddo contents are unspecified
+// (clap CL45), so zero explicitly, always.
+kaj tk_buf(words: songkhya) -> songkhya {
+  dhoro buf: songkhya = boraddo(words * 8);
+  jodi buf == 0 { ferot 0; }
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < words {
+    dhoro z: songkhya = tk_wset(buf, i, 0);
+    i = i + 1;
+  }
+  ferot buf;
+}
+
+// ============================================================
+// Runtime / Builder (tokio::runtime)
+// Words: 0 kind requested, 1 worker_threads requested,
+// 2 enable_time, 3 enable_io, 4 built flag.
+// The Pirbaba executor is single-thread current-thread
+// only: a multi-thread request is recorded, not honoured
+// (docs/PARITY.md); worker_threads_actual() always 1.
+// ============================================================
+kathamo Runtime { gopon st: songkhya }
+kathamo Builder { gopon st: songkhya }
+
+kaj tk_runtime_words(kind: songkhya, workers: songkhya) -> songkhya {
+  dhoro buf: songkhya = tk_buf(5);
+  dhoro a: songkhya = tk_wset(buf, 0, kind);
+  dhoro b: songkhya = tk_wset(buf, 1, workers);
+  ferot buf;
+}
+kaj tokio_runtime_new_current_thread() -> Runtime {
+  ferot Runtime { st: tk_runtime_words(TOKIO_RUNTIME_CURRENT_THREAD, 1) };
+}
+kaj tokio_builder_new_current_thread() -> Builder {
+  ferot Builder { st: tk_runtime_words(TOKIO_RUNTIME_CURRENT_THREAD, 1) };
+}
+kaj tokio_builder_new_multi_thread() -> Builder {
+  ferot Builder { st: tk_runtime_words(TOKIO_RUNTIME_MULTI_THREAD, 0) };
+}
+kaj tokio_builder_worker_threads(b: &bodlano Builder, n: songkhya) -> songkhya {
+  jodi n < 1 { ferot 0; }
+  ferot tk_wset(b.st, 1, n);
+}
+kaj tokio_builder_enable_time(b: &bodlano Builder) -> songkhya {
+  ferot tk_wset(b.st, 2, 1);
+}
+kaj tokio_builder_enable_io(b: &bodlano Builder) -> songkhya {
+  ferot tk_wset(b.st, 3, 1);
+}
+kaj tokio_builder_enable_all(b: &bodlano Builder) -> songkhya {
+  dhoro a: songkhya = tk_wset(b.st, 2, 1);
+  ferot tk_wset(b.st, 3, 1);
+}
+kaj tokio_builder_build(b: &Builder) -> Runtime {
+  dhoro buf: songkhya = tk_buf(5);
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < 4 {
+    dhoro z: songkhya = tk_wset(buf, i, tk_w(b.st, i));
+    i = i + 1;
+  }
+  dhoro d: songkhya = tk_wset(buf, 4, 1);
+  ferot Runtime { st: buf };
+}
+kaj tokio_runtime_kind(rt: &Runtime) -> songkhya { ferot tk_w(rt.st, 0); }
+kaj tokio_runtime_worker_threads_requested(rt: &Runtime) -> songkhya {
+  ferot tk_w(rt.st, 1);
+}
+kaj tokio_runtime_worker_threads_actual(rt: &Runtime) -> songkhya { ferot 1; }
+kaj tokio_runtime_time_enabled(rt: &Runtime) -> songkhya { ferot tk_w(rt.st, 2); }
+kaj tokio_runtime_io_enabled(rt: &Runtime) -> songkhya { ferot tk_w(rt.st, 3); }
+kaj tokio_runtime_is_built(rt: &Runtime) -> songkhya { ferot tk_w(rt.st, 4); }
+
+bastobayon Runtime {
+  kaj kind(&ami) -> songkhya { ferot tk_w(ami.st, 0); }
+  kaj dhoron(&ami) -> songkhya { ferot ami.kind(); }
+  kaj worker_threads_actual(&ami) -> songkhya { ferot 1; }
+}
+bastobayon Builder {
+  kaj kind(&ami) -> songkhya { ferot tk_w(ami.st, 0); }
+  kaj dhoron(&ami) -> songkhya { ferot ami.kind(); }
+}
+
+// ============================================================
+// Task facade (tokio::task::spawn / Runtime::block_on /
+// JoinHandle::abort / detach). No JoinHandle<T> struct is
+// possible (TK1): the KajDol itself is the handle.
+// tokio_abort consumes the handle (Tokio's abort takes
+// &self — divergence, TK1); a cancelled task awaited
+// afterwards would yield the -1 sentinel (TK4).
+// ============================================================
+kaj tokio_spawn(fut: Bhabishyat<songkhya>) -> KajDol<songkhya> {
+  ferot dol_chalu(fut);
+}
+kaj tokio_block_on(fut: Bhabishyat<songkhya>) -> songkhya {
+  ferot chaliye_dao(fut);
+}
+kaj tokio_block_on_task(task: KajDol<songkhya>) -> songkhya {
+  ferot chaliye_dao(task);
+}
+kaj tokio_runtime_block_on(rt: &Runtime, fut: Bhabishyat<songkhya>) -> songkhya {
+  ferot chaliye_dao(fut);
+}
+kaj tokio_runtime_spawn(rt: &Runtime, fut: Bhabishyat<songkhya>) -> KajDol<songkhya> {
+  ferot dol_chalu(fut);
+}
+kaj tokio_abort(task: KajDol<songkhya>) -> songkhya {
+  ferot kaj_batil(task);
+}
+kaj tokio_detach(task: KajDol<songkhya>) -> songkhya {
+  dhoro z: songkhya = bhule_jao(task);
+  ferot 1;
+}
+
+// ============================================================
+// Time (tokio::time): sleep / timeout / Instant.
+// Durations are milliseconds (songkhya) in Step 1.
+// ============================================================
+kaj tokio_sleep(ms: songkhya) -> Bhabishyat<songkhya> {
+  ferot ghumo(ms);
+}
+kaj tokio_yield_now() -> Bhabishyat<songkhya> {
+  ferot chharo();
+}
+kaj tokio_ready(v: songkhya) -> Bhabishyat<songkhya> {
+  ferot prostut(v);
+}
+ekshathe kaj tk_timeout_arm(ms: songkhya) -> songkhya {
+  dhoro z: songkhya = opekkha ghumo(ms);
+  ferot -1;
+}
+// tokio::time::timeout: -1 means elapsed (or the future
+// itself returned -1 — sentinel ambiguity, TK4).
+kaj tokio_timeout(ms: songkhya, fut: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai2(fut, tk_timeout_arm(ms));
+}
+kaj tokio_select2(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai2(a, b);
+}
+// tokio::time::Instant::now as monotonic milliseconds
+// (clock_gettime CLOCK_MONOTONIC via raw syscall; there
+// is no std clock in Pirbaba 0.13.1 — TK5).
+kaj tokio_instant_now_ms() -> songkhya {
+  dhoro buf: songkhya = tk_buf(2);
+  jodi buf == 0 { ferot 0; }
+  onirapod {
+    dhoro r: songkhya = syscall(228, 1, buf, 0);
+    jodi r != 0 { ferot 0; }
+    ferot poro64(buf, 0) * 1000 + poro64(buf, 1) / 1000000;
+  }
+}
+kaj tokio_elapsed_ms(since_ms: songkhya) -> songkhya {
+  dhoro now: songkhya = tokio_instant_now_ms();
+  jodi now < since_ms { ferot 0; }
+  ferot now - since_ms;
+}
+
+// ============================================================
+// sync::oneshot — cell words: 0 state, 1 value.
+// send returns 1, or 0 if already sent/closed (Tokio
+// returns the value back in Err; Step 1 returns a code).
+// recv yields the value, or -1 when closed unsent
+// (sentinel ambiguity TK4; state() disambiguates).
+// ============================================================
+kaj tokio_oneshot_new() -> songkhya { ferot tk_buf(2); }
+kaj tokio_oneshot_state(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_oneshot_value(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_oneshot_send(cell: songkhya, v: songkhya) -> songkhya {
+  jodi tk_w(cell, 0) != TOKIO_EMPTY { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 1, v);
+  dhoro b: songkhya = tk_wset(cell, 0, TOKIO_SENT);
+  ferot 1;
+}
+kaj tokio_oneshot_close(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 0) != TOKIO_EMPTY { ferot 0; }
+  ferot tk_wset(cell, 0, TOKIO_CLOSED);
+}
+ekshathe kaj tokio_oneshot_recv(cell: songkhya) -> songkhya {
+  jotokkhon sotto {
+    jodi tk_w(cell, 0) == TOKIO_SENT { ferot tk_w(cell, 1); }
+    jodi tk_w(cell, 0) == TOKIO_CLOSED { ferot -1; }
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot -1;
+}
+
+// ============================================================
+// sync::mpsc bounded — cell words: 0 cap, 1 head,
+// 2 tail, 3 len, 4 senders, 5 closed, 6 ring buffer ptr.
+// Sender-count close semantics like Tokio: the channel
+// closes when the last sender drops (sender_drop) or on
+// explicit close. recv yields -1 when closed and drained.
+// ============================================================
+kaj tokio_mpsc_new(cap: songkhya) -> songkhya {
+  dhoro bodlano c: songkhya = cap;
+  jodi c < 1 { c = 1; }
+  dhoro cell: songkhya = tk_buf(7);
+  dhoro a: songkhya = tk_wset(cell, 0, c);
+  dhoro b: songkhya = tk_wset(cell, 4, 1);
+  dhoro d: songkhya = tk_wset(cell, 6, tk_buf(c));
+  ferot cell;
+}
+kaj tokio_mpsc_capacity(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_mpsc_len(cell: songkhya) -> songkhya { ferot tk_w(cell, 3); }
+kaj tokio_mpsc_is_empty(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 3) == 0 { ferot 1; }
+  ferot 0;
+}
+kaj tokio_mpsc_is_closed(cell: songkhya) -> songkhya { ferot tk_w(cell, 5); }
+kaj tokio_mpsc_sender_count(cell: songkhya) -> songkhya { ferot tk_w(cell, 4); }
+kaj tokio_mpsc_sender_clone(cell: songkhya) -> songkhya {
+  ferot tk_wset(cell, 4, tk_w(cell, 4) + 1);
+}
+kaj tokio_mpsc_close(cell: songkhya) -> songkhya {
+  ferot tk_wset(cell, 5, 1);
+}
+kaj tokio_mpsc_sender_drop(cell: songkhya) -> songkhya {
+  dhoro n: songkhya = tk_w(cell, 4) - 1;
+  dhoro a: songkhya = tk_wset(cell, 4, n);
+  jodi n <= 0 { dhoro b: songkhya = tk_wset(cell, 5, 1); }
+  ferot n;
+}
+// 1 sent, 0 closed, -1 full (Tokio try_send Full/Closed).
+kaj tokio_mpsc_try_send(cell: songkhya, v: songkhya) -> songkhya {
+  jodi tk_w(cell, 5) == 1 { ferot 0; }
+  jodi tk_w(cell, 3) >= tk_w(cell, 0) { ferot -1; }
+  dhoro tail: songkhya = tk_w(cell, 2);
+  dhoro a: songkhya = tk_wset(tk_w(cell, 6), tail, v);
+  dhoro b: songkhya = tk_wset(cell, 2, (tail + 1) % tk_w(cell, 0));
+  dhoro d: songkhya = tk_wset(cell, 3, tk_w(cell, 3) + 1);
+  ferot 1;
+}
+ekshathe kaj tokio_mpsc_send(cell: songkhya, v: songkhya) -> songkhya {
+  jotokkhon sotto {
+    dhoro r: songkhya = tokio_mpsc_try_send(cell, v);
+    jodi r == 1 { ferot 1; }
+    jodi r == 0 { ferot 0; }
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot 0;
+}
+// TOKIO_SENT with value() readable, TOKIO_EMPTY, or
+// TOKIO_CLOSED when closed and drained.
+kaj tokio_mpsc_try_recv_state(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 3) > 0 { ferot TOKIO_SENT; }
+  jodi tk_w(cell, 5) == 1 { ferot TOKIO_CLOSED; }
+  ferot TOKIO_EMPTY;
+}
+kaj tokio_mpsc_try_recv(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 3) == 0 { ferot -1; }
+  dhoro head: songkhya = tk_w(cell, 1);
+  dhoro v: songkhya = tk_w(tk_w(cell, 6), head);
+  dhoro a: songkhya = tk_wset(cell, 1, (head + 1) % tk_w(cell, 0));
+  dhoro b: songkhya = tk_wset(cell, 3, tk_w(cell, 3) - 1);
+  ferot v;
+}
+ekshathe kaj tokio_mpsc_recv(cell: songkhya) -> songkhya {
+  jotokkhon sotto {
+    jodi tk_w(cell, 3) > 0 { ferot tokio_mpsc_try_recv(cell); }
+    jodi tk_w(cell, 5) == 1 { ferot -1; }
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot -1;
+}
+
+// ============================================================
+// sync::Notify — cell words: 0 permit, 1 broadcast
+// generation, 2 waiters, 3 next ticket, 4 served ticket.
+// notify_one wakes exactly the oldest waiter (FIFO ticket)
+// or stores a permit when nobody is waiting (Tokio
+// semantics); notify_waiters wakes all current waiters
+// and stores no permit.
+// ============================================================
+kaj tokio_notify_new() -> songkhya { ferot tk_buf(5); }
+kaj tokio_notify_permit(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_notify_waiters(cell: songkhya) -> songkhya { ferot tk_w(cell, 2); }
+kaj tokio_notify_one(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 2) > 0 {
+    ferot tk_wset(cell, 4, tk_w(cell, 4) + 1);
+  }
+  ferot tk_wset(cell, 0, 1);
+}
+kaj tokio_notify_waiters_wake(cell: songkhya) -> songkhya {
+  dhoro a: songkhya = tk_wset(cell, 4, tk_w(cell, 3));
+  ferot tk_wset(cell, 1, tk_w(cell, 1) + 1);
+}
+ekshathe kaj tokio_notify_notified(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 0) == 1 {
+    dhoro a: songkhya = tk_wset(cell, 0, 0);
+    ferot 1;
+  }
+  dhoro ticket: songkhya = tk_w(cell, 3);
+  dhoro b: songkhya = tk_wset(cell, 3, ticket + 1);
+  dhoro d: songkhya = tk_wset(cell, 2, tk_w(cell, 2) + 1);
+  dhoro gen: songkhya = tk_w(cell, 1);
+  jotokkhon tk_w(cell, 4) <= ticket {
+    jodi tk_w(cell, 1) != gen { ferot tk_notify_leave(cell); }
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot tk_notify_leave(cell);
+}
+kaj tk_notify_leave(cell: songkhya) -> songkhya {
+  dhoro d: songkhya = tk_wset(cell, 2, tk_w(cell, 2) - 1);
+  ferot 1;
+}
+
+// ============================================================
+// sync::Mutex over a songkhya value — cell words:
+// 0 locked, 1 value. lock() yields the value; there is
+// no RAII guard (async return is scalar-only, TK3), so
+// unlock(cell, new_value) is explicit. try_lock returns
+// 1 and value() is readable, or 0 when locked.
+// ============================================================
+kaj tokio_mutex_new(v: songkhya) -> songkhya {
+  dhoro cell: songkhya = tk_buf(2);
+  dhoro a: songkhya = tk_wset(cell, 1, v);
+  ferot cell;
+}
+kaj tokio_mutex_value(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_mutex_is_locked(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_mutex_try_lock(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 0) == 1 { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 0, 1);
+  ferot 1;
+}
+kaj tokio_mutex_unlock(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro a: songkhya = tk_wset(cell, 1, v);
+  ferot tk_wset(cell, 0, 0);
+}
+ekshathe kaj tokio_mutex_lock(cell: songkhya) -> songkhya {
+  jotokkhon tokio_mutex_try_lock(cell) == 0 {
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot tk_w(cell, 1);
+}
+
+// ============================================================
+// sync::Semaphore — cell words: 0 permits, 1 closed.
+// acquire yields 1, or 0 when closed (Tokio AcquireError).
+// ============================================================
+kaj tokio_semaphore_new(permits: songkhya) -> songkhya {
+  dhoro cell: songkhya = tk_buf(2);
+  dhoro a: songkhya = tk_wset(cell, 0, permits);
+  ferot cell;
+}
+kaj tokio_semaphore_available(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_semaphore_try_acquire(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 1) == 1 { ferot 0; }
+  jodi tk_w(cell, 0) <= 0 { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 0, tk_w(cell, 0) - 1);
+  ferot 1;
+}
+kaj tokio_semaphore_release(cell: songkhya, n: songkhya) -> songkhya {
+  ferot tk_wset(cell, 0, tk_w(cell, 0) + n);
+}
+kaj tokio_semaphore_close(cell: songkhya) -> songkhya {
+  ferot tk_wset(cell, 1, 1);
+}
+ekshathe kaj tokio_semaphore_acquire(cell: songkhya) -> songkhya {
+  jotokkhon sotto {
+    jodi tk_w(cell, 1) == 1 { ferot 0; }
+    jodi tokio_semaphore_try_acquire(cell) == 1 { ferot 1; }
+    dhoro z: songkhya = opekkha chharo();
+  }
+  ferot 0;
+}
+
+// ============================================================
+// Banglish aliases (1:1:1)
+// ============================================================
+kaj tokio_runtime_notun() -> Runtime { ferot tokio_runtime_new_current_thread(); }
+kaj tokio_builder_notun() -> Builder { ferot tokio_builder_new_current_thread(); }
+kaj tokio_dol_chalu(fut: Bhabishyat<songkhya>) -> KajDol<songkhya> { ferot tokio_spawn(fut); }
+kaj tokio_chaliye_dao(fut: Bhabishyat<songkhya>) -> songkhya { ferot tokio_block_on(fut); }
+kaj tokio_kaj_batil(task: KajDol<songkhya>) -> songkhya { ferot tokio_abort(task); }
+kaj tokio_ghumo(ms: songkhya) -> Bhabishyat<songkhya> { ferot tokio_sleep(ms); }
+kaj tokio_chharo() -> Bhabishyat<songkhya> { ferot tokio_yield_now(); }
+kaj tokio_prostut(v: songkhya) -> Bhabishyat<songkhya> { ferot tokio_ready(v); }
+kaj tokio_somoy_shesh(ms: songkhya, fut: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot tokio_timeout(ms, fut);
+}
+kaj tokio_ekhon_ms() -> songkhya { ferot tokio_instant_now_ms(); }
+kaj tokio_oneshot_notun() -> songkhya { ferot tokio_oneshot_new(); }
+kaj tokio_oneshot_pathao(cell: songkhya, v: songkhya) -> songkhya {
+  ferot tokio_oneshot_send(cell, v);
+}
+ekshathe kaj tokio_oneshot_pao(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_oneshot_recv(cell);
+}
+kaj tokio_mpsc_notun(cap: songkhya) -> songkhya { ferot tokio_mpsc_new(cap); }
+ekshathe kaj tokio_mpsc_pathao(cell: songkhya, v: songkhya) -> songkhya {
+  ferot opekkha tokio_mpsc_send(cell, v);
+}
+ekshathe kaj tokio_mpsc_pao(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_mpsc_recv(cell);
+}
+kaj tokio_notify_notun() -> songkhya { ferot tokio_notify_new(); }
+kaj tokio_notify_janao(cell: songkhya) -> songkhya { ferot tokio_notify_one(cell); }
+ekshathe kaj tokio_notify_opekkha(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_notify_notified(cell);
+}
+kaj tokio_mutex_notun(v: songkhya) -> songkhya { ferot tokio_mutex_new(v); }
+ekshathe kaj tokio_mutex_tala(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_mutex_lock(cell);
+}
+kaj tokio_mutex_kholo(cell: songkhya, v: songkhya) -> songkhya {
+  ferot tokio_mutex_unlock(cell, v);
+}
+kaj tokio_semaphore_notun(n: songkhya) -> songkhya { ferot tokio_semaphore_new(n); }
+ekshathe kaj tokio_semaphore_nao(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_semaphore_acquire(cell);
+}
+kaj tokio_semaphore_chharo(cell: songkhya, n: songkhya) -> songkhya {
+  ferot tokio_semaphore_release(cell, n);
+}
+
+// ============================================================
+// Bangla aliases (1:1:1)
+// ============================================================
+কাজ টোকিও_রানটাইম_নতুন() -> Runtime { ফেরত tokio_runtime_new_current_thread(); }
+কাজ টোকিও_দল_চালু(fut: ভবিষ্যৎ<সংখ্যা>) -> কাজদল<সংখ্যা> { ফেরত tokio_spawn(fut); }
+কাজ টোকিও_চালিয়ে_দাও(fut: ভবিষ্যৎ<সংখ্যা>) -> সংখ্যা { ফেরত tokio_block_on(fut); }
+কাজ টোকিও_কাজ_বাতিল(task: কাজদল<সংখ্যা>) -> সংখ্যা { ফেরত tokio_abort(task); }
+কাজ টোকিও_ঘুমো(ms: সংখ্যা) -> ভবিষ্যৎ<সংখ্যা> { ফেরত tokio_sleep(ms); }
+কাজ টোকিও_ছাড়ো() -> ভবিষ্যৎ<সংখ্যা> { ফেরত tokio_yield_now(); }
+কাজ টোকিও_প্রস্তুত(v: সংখ্যা) -> ভবিষ্যৎ<সংখ্যা> { ফেরত tokio_ready(v); }
+কাজ টোকিও_এখন_মিসে() -> সংখ্যা { ফেরত tokio_instant_now_ms(); }
+কাজ টোকিও_ওয়ানশট_নতুন() -> সংখ্যা { ফেরত tokio_oneshot_new(); }
+কাজ টোকিও_ওয়ানশট_পাঠাও(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_oneshot_send(cell, v);
+}
+একসাথে কাজ টোকিও_ওয়ানশট_পাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_oneshot_recv(cell);
+}
+কাজ টোকিও_এমপিএসসি_নতুন(cap: সংখ্যা) -> সংখ্যা { ফেরত tokio_mpsc_new(cap); }
+একসাথে কাজ টোকিও_এমপিএসসি_পাঠাও(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_mpsc_send(cell, v);
+}
+একসাথে কাজ টোকিও_এমপিএসসি_পাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_mpsc_recv(cell);
+}
+কাজ টোকিও_নোটিফাই_নতুন() -> সংখ্যা { ফেরত tokio_notify_new(); }
+কাজ টোকিও_নোটিফাই_জানাও(cell: সংখ্যা) -> সংখ্যা { ফেরত tokio_notify_one(cell); }
+একসাথে কাজ টোকিও_নোটিফাই_অপেক্ষা(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_notify_notified(cell);
+}
+কাজ টোকিও_মিউটেক্স_নতুন(v: সংখ্যা) -> সংখ্যা { ফেরত tokio_mutex_new(v); }
+একসাথে কাজ টোকিও_মিউটেক্স_তালা(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_mutex_lock(cell);
+}
+কাজ টোকিও_মিউটেক্স_খোলো(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_mutex_unlock(cell, v);
+}
+কাজ টোকিও_সেমাফোর_নতুন(n: সংখ্যা) -> সংখ্যা { ফেরত tokio_semaphore_new(n); }
+একসাথে কাজ টোকিও_সেমাফোর_নাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_semaphore_acquire(cell);
+}
+কাজ টোকিও_সেমাফোর_ছাড়ো(cell: সংখ্যা, n: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_semaphore_release(cell, n);
+}

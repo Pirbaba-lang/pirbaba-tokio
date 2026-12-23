@@ -1,0 +1,13 @@
+[package]
+name = "tokio-oracle"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Real Tokio 1.55.0 side of the pirbaba-tokio differential harness (CI only, not shipped)"
+
+[[bin]]
+name = "tokio-oracle"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "=1.55.0", default-features = false, features = ["rt", "time", "sync", "macros"] }

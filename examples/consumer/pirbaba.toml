@@ -1,0 +1,8 @@
+[package]
+name = "consumer"
+version = "0.1.0"
+entry = "main.prr"
+output = "consumer"
+
+[dependencies]
+tokio = { path = "../.." }

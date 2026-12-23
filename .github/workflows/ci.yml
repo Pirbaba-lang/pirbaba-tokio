@@ -1,0 +1,75 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  pirbaba-tokio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pirbaba 0.13.1 (released pin)
+        env:
+          PIRBABA_VERSION: "0.13.1"
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/Pirbaba-lang/pirbaba-lang/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Pirbaba version (state which release CI got)
+        run: |
+          PIRBABA_BIN=$(ls "$HOME"/.local/share/pirbaba/*/pirbaba | head -n 1)
+          echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
+          "$PIRBABA_BIN" version || "$PIRBABA_BIN" -V || "$PIRBABA_BIN" --help | head -n 3
+      - name: Pirbaba floor check (>= 0.13.1)
+        run: |
+          ver=$("$PIRBABA_BIN" version | sed -n 's/^pirbaba \([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p')
+          if [ -z "$ver" ]; then
+            echo "::error::cannot parse Pirbaba version from: $("$PIRBABA_BIN" version)"
+            exit 1
+          fi
+          set -- $ver
+          echo "Pirbaba $1.$2.$3 (floor 0.13.1, pin 0.13.1)"
+          if [ "$1" -eq 0 ] && { [ "$2" -lt 13 ] || { [ "$2" -eq 13 ] && [ "$3" -lt 1 ]; }; }; then
+            echo "::error::Pirbaba $1.$2.$3 is below the 0.13.1 floor pirbaba-tokio requires"
+            exit 1
+          fi
+      - name: Build demo + consumer + cases, run tests
+        run: |
+          PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
+          PIRBABA="$PIRBABA_BIN" PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_tests.sh
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pirbaba 0.13.1 (released pin)
+        env:
+          PIRBABA_VERSION: "0.13.1"
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/Pirbaba-lang/pirbaba-lang/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Pirbaba version (state which release CI got)
+        run: |
+          PIRBABA_BIN=$(ls "$HOME"/.local/share/pirbaba/*/pirbaba | head -n 1)
+          echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
+          "$PIRBABA_BIN" version || "$PIRBABA_BIN" -V || "$PIRBABA_BIN" --help | head -n 3
+      - name: Build Pirbaba cases
+        run: |
+          export PIRBABA_HOME=$(dirname "$PIRBABA_BIN")
+          cd tests/cases
+          rm -rf vendor pirbaba.lock
+          "$PIRBABA_BIN" fetch
+          "$PIRBABA_BIN" build
+          ls -l tokio-cases
+      - name: Cache cargo registry + oracle target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            tools/oracle/target
+          key: tokio-oracle-${{ runner.os }}-${{ hashFiles('tools/oracle/Cargo.toml') }}
+      - name: Build real-Tokio oracle (tokio =1.55.0)
+        run: cargo build --release --manifest-path tools/oracle/Cargo.toml
+      - name: Differential compare (same scenarios, real Tokio)
+        env:
+          ORACLE: tools/oracle/target/release/tokio-oracle
+          CASES: tests/cases/tokio-cases
+        run: sh scripts/oracle_compare.sh

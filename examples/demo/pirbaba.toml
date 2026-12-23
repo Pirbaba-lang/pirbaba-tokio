@@ -1,0 +1,8 @@
+[package]
+name = "demo"
+version = "0.1.0"
+entry = "main.prr"
+output = "demo"
+
+[dependencies]
+tokio = { path = "../.." }
