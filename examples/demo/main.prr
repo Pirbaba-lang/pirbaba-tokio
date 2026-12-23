@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506 dns6=1 spaused=100 line=205 down=42
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -188,6 +188,30 @@ kaj mul() -> songkhya {
   dhoro child7: songkhya = tokio_command_spawn(cmd7);
   dhoro env_v: songkhya = tokio_block_on(echo_sum(child7));
   dhoro child7_exit: songkhya = tokio_block_on(tokio_child_wait(child7));
+  dhoro dns6_out: songkhya = tokio_addr6_new(0, 0, 0, 0, 0);
+  dhoro dns6_fill: songkhya = tokio_lookup_host_ipv6("::1", 8080, dns6_out);
+  dhoro dns6_v: songkhya = tokio_addr6_is_loopback(dns6_out);
+  dhoro bodlano b8: Builder = tokio_builder_new_current_thread();
+  dhoro b8_time: songkhya = tokio_builder_enable_time(&bodlano b8);
+  dhoro b8_sp: songkhya = tokio_builder_start_paused(&bodlano b8, 1);
+  dhoro rt8: Runtime = tokio_builder_build(&b8);
+  dhoro rt8_t0: songkhya = tokio_runtime_paused_now_ms(&rt8);
+  dhoro rt8_sleep: songkhya = tokio_block_on(tokio_runtime_sleep(&rt8, 100));
+  dhoro spaused_v: songkhya = tokio_runtime_paused_now_ms(&rt8) - rt8_t0;
+  dhoro dup8: songkhya = tokio_duplex_new(16);
+  dhoro dup8_w1: songkhya = tokio_block_on(tokio_duplex_write_byte(tokio_duplex_a(dup8), 97));
+  dhoro dup8_w2: songkhya = tokio_block_on(tokio_duplex_write_byte(tokio_duplex_a(dup8), 98));
+  dhoro dup8_w3: songkhya = tokio_block_on(tokio_duplex_write_byte(tokio_duplex_a(dup8), 10));
+  dhoro dup8_sh: songkhya = tokio_duplex_shutdown_write(tokio_duplex_a(dup8));
+  dhoro br8: songkhya = tokio_bufreader_new(TOKIO_IO_DUPLEX, tokio_duplex_b(dup8), 4);
+  dhoro line8_buf: songkhya = tokio_io_buf_new(16);
+  dhoro line8_n: songkhya = tokio_block_on(tokio_bufreader_read_line(br8, line8_buf));
+  dhoro line_v: songkhya = tokio_io_buf_sum(line8_buf);
+  dhoro rw8: songkhya = tokio_rwlock_new(42);
+  dhoro rw8_w: songkhya = tokio_block_on(tokio_rwlock_write_owned(rw8));
+  dhoro rw8_down: songkhya = tokio_rwlock_guard_downgrade(rw8_w);
+  dhoro down_v: songkhya = tokio_guard_value(rw8_w);
+  dhoro rw8_rel: songkhya = tokio_guard_release(rw8_w);
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -222,6 +246,14 @@ kaj mul() -> songkhya {
   dhoro ag: songkhya = songkhya_chhapao(tcp6_v);
   dhoro ah: songkhya = chhapao(" env=");
   dhoro ai: songkhya = songkhya_chhapao(env_v);
+  dhoro aj: songkhya = chhapao(" dns6=");
+  dhoro ak: songkhya = songkhya_chhapao(dns6_v);
+  dhoro al: songkhya = chhapao(" spaused=");
+  dhoro am: songkhya = songkhya_chhapao(spaused_v);
+  dhoro an: songkhya = chhapao(" line=");
+  dhoro ao: songkhya = songkhya_chhapao(line_v);
+  dhoro ap: songkhya = chhapao(" down=");
+  dhoro aq: songkhya = songkhya_chhapao(down_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

@@ -1,6 +1,6 @@
 [package]
 name = "tokio-oracle"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 license = "MIT"
 description = "Real Tokio 1.55.0 side of the pirbaba-tokio differential harness (CI only, not shipped)"

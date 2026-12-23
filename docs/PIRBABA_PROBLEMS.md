@@ -584,3 +584,31 @@ cells, is_loopback/port peer reporting, IPv4-only
 DNS. Ask: std socket-address type + IPv6-capable
 lookup; failing that, document the packed-cell
 convention as the supported shape.
+
+## Step 8 note — no new problem (TK16 not filed)
+
+Step 8 (0.8.0) faced no new compiler/std problem
+beyond extensions of already-filed ones, so no TK16
+was filed; a no-new-problem note was sent to the
+creator chat instead. Extensions hit, honestly:
+
+- TK15 partially addressed: `lookup_host` now returns
+  IPv6 results and TcpSocket v6 exists, but both in
+  packed-cell shape — the missing `SocketAddr`/
+  `Ipv6Addr` value type is still the wall.
+- TK13 partially addressed: `start_paused` builder
+  wiring exists for the runtime sleep/timeout/interval
+  forms over an owned/injected paused clock cell, but
+  plain `tokio_sleep` still cannot see the runtime
+  clock — the executor clock hook is still missing.
+- TK1: accept-with-addr fills a caller addr cell
+  because the `(TcpStream, SocketAddr)` tuple return
+  is inexpressible; Runtime/Builder handle structs
+  cannot be async-fn params, so runtime sleep/timeout
+  are sync wrappers returning futures.
+- TK10: `read_line`/`Lines` are byte-form into a
+  caller io_buf; no lekha/String line result.
+- TK11: IPv6 lookup reuses the getaddrinfo FFI (same
+  linkage cost); fs permissions/metadata ext are raw
+  chmod/stat syscalls with bare mode + sec/nsec
+  scalars (no Permissions/Metadata/SystemTime types).

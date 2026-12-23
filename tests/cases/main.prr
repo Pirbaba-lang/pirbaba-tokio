@@ -425,6 +425,23 @@ ekshathe kaj udp6_echo_server(sock: songkhya) -> songkhya {
   dhoro w: songkhya = opekkha tokio_udp6_send_to_byte(sock, peer, v + 12);
   ferot v;
 }
+// Step 8 helpers
+ekshathe kaj tcp_accept_addr_server(listener: songkhya, out_cell: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_accept_addr(listener, out_cell);
+  dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, v + 12);
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot v;
+}
+ekshathe kaj tcp_socket6_echo_server(listener: songkhya, out_cell: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp6_accept_addr(listener, out_cell);
+  dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, v + 12);
+  dhoro c: songkhya = tokio_tcp6_stream_close(stream);
+  dhoro bodlano port_ok: songkhya = 0;
+  jodi tokio_addr6_port(out_cell) > 0 { port_ok = 1; }
+  ferot tokio_addr6_is_loopback(out_cell) * 100 + port_ok;
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -1592,6 +1609,242 @@ kaj mul() -> songkhya {
   total = total + 1; pass = pass + eq_num("step7_bangla_alias_asyncfd", টোকিও_চালিয়ে_দাও(টোকিও_অ্যাসিঙ্কএফডি_পড়ো(alias_afd7)), 42);
   dhoro alias_afd7_c: songkhya = tokio_asyncfd_close(alias_afd7);
   dhoro alias_wcell7_c: songkhya = tokio_io_fd_close(alias_wcell7);
+
+  // ---- Step 8: lookup_host IPv6 ----
+  dhoro dns6_out: songkhya = tokio_addr6_new(0, 0, 0, 0, 0);
+  total = total + 1; pass = pass + eq_num("dns6_lookup_fill", tokio_lookup_host_ipv6("::1", 8080, dns6_out), 1);
+  dhoro v_dns6: songkhya = scenario("dns6_loopback", tokio_addr6_is_loopback(dns6_out) * 1000 + tokio_addr6_port(dns6_out));
+  total = total + 1; pass = pass + eq_num("dns6_loopback", v_dns6, 1080);
+  total = total + 1; pass = pass + eq_num("dns6_group3", tokio_addr6_group(dns6_out, 3), 1);
+  dhoro dns6_count: songkhya = tokio_lookup_host_ipv6_count("::1", 8080);
+  dhoro bodlano dns6_count_ok: songkhya = 0;
+  jodi dns6_count >= 1 { dns6_count_ok = 1; }
+  total = total + 1; pass = pass + eq_num("dns6_count_ok", dns6_count_ok, 1);
+  dhoro dns6_local_count: songkhya = tokio_lookup_host_ipv6_count("localhost", 8080);
+  dhoro bodlano dns6_local_present: songkhya = 0;
+  jodi dns6_local_count >= 1 { dns6_local_present = 1; }
+  dhoro v_dns6_local: songkhya = scenario("dns6_localhost_present", dns6_local_present);
+  total = total + 1; pass = pass + eq_num("dns6_localhost_present_self", v_dns6_local, dns6_local_present);
+  dhoro dns6_new: songkhya = tokio_lookup_host_ipv6_new("::1", 9090);
+  dhoro bodlano dns6_new_ok: songkhya = 0;
+  jodi dns6_new != 0 { dns6_new_ok = tokio_addr6_is_loopback(dns6_new); }
+  total = total + 1; pass = pass + eq_num("dns6_lookup_new", dns6_new_ok, 1);
+  dhoro dns6_async_out: songkhya = tokio_addr6_new(0, 0, 0, 0, 0);
+  total = total + 1; pass = pass + eq_num("dns6_lookup_async", tokio_block_on(tokio_lookup_host6("::1", 7070, dns6_async_out)), 1);
+  total = total + 1; pass = pass + eq_num("dns6_lookup_async_port", tokio_addr6_port(dns6_async_out), 7070);
+  // ---- Step 8: TcpSocket v6 + accept addr ----
+  dhoro sock6_srv: songkhya = tokio_tcp_socket6_new();
+  dhoro bodlano sock6_ok: songkhya = 0;
+  jodi sock6_srv != 0 { sock6_ok = 1; }
+  total = total + 1; pass = pass + eq_num("tcp_socket6_new_ok", sock6_ok, 1);
+  dhoro sock6_reuse_set: songkhya = tokio_tcp_socket6_set_reuse_addr(sock6_srv, 1);
+  total = total + 1; pass = pass + eq_num("tcp_socket6_reuse_addr", tokio_tcp_socket6_reuse_addr(sock6_srv), 1);
+  dhoro sock6_rp_set: songkhya = tokio_tcp_socket6_set_reuse_port(sock6_srv, 1);
+  total = total + 1; pass = pass + eq_num("tcp_socket6_reuse_port", tokio_tcp_socket6_reuse_port(sock6_srv), 1);
+  dhoro sock6_nd_set: songkhya = tokio_tcp_socket6_set_nodelay(sock6_srv, 1);
+  total = total + 1; pass = pass + eq_num("tcp_socket6_nodelay", tokio_tcp_socket6_nodelay(sock6_srv), 1);
+  dhoro sock6_v6only_set: songkhya = tokio_tcp_socket6_set_only_v6(sock6_srv, 1);
+  total = total + 1; pass = pass + eq_num("tcp_socket6_only_v6", tokio_tcp_socket6_only_v6(sock6_srv), 1);
+  dhoro sock6_bound: songkhya = tokio_tcp_socket6_bind_loopback(sock6_srv, 0);
+  dhoro bodlano sock6_bound_ok: songkhya = 0;
+  jodi sock6_bound > 0 { sock6_bound_ok = 1; }
+  total = total + 1; pass = pass + eq_num("tcp_socket6_bind_ok", sock6_bound_ok, 1);
+  total = total + 1; pass = pass + eq_num("tcp_socket6_bound_port", tokio_tcp_socket6_bound_port(sock6_srv), sock6_bound);
+  dhoro listener8: songkhya = tokio_tcp_socket6_listen(sock6_srv, 128);
+  dhoro bodlano listener8_ok: songkhya = 0;
+  jodi listener8 != 0 { listener8_ok = 1; }
+  total = total + 1; pass = pass + eq_num("tcp_socket6_listen_ok", listener8_ok, 1);
+  dhoro peer8_out: songkhya = tokio_addr6_new(0, 0, 0, 0, 0);
+  dhoro server8: KajDol<songkhya> = tokio_spawn(tcp_socket6_echo_server(listener8, peer8_out));
+  dhoro sock6_cli: songkhya = tokio_tcp_socket6_new();
+  dhoro sock6_cli_reuse: songkhya = tokio_tcp_socket6_set_reuse_addr(sock6_cli, 1);
+  dhoro client8: songkhya = tokio_block_on(tokio_tcp_socket6_connect_loopback(sock6_cli, sock6_bound));
+  dhoro bodlano client8_ok: songkhya = 0;
+  jodi client8 != 0 { client8_ok = 1; }
+  total = total + 1; pass = pass + eq_num("tcp_socket6_connect_ok", client8_ok, 1);
+  dhoro client8_w: songkhya = tokio_block_on(tokio_tcp_write_byte(client8, 30));
+  dhoro v_sock6: songkhya = scenario("tcp_socket6_echo", tokio_block_on(tokio_tcp_read_byte(client8)));
+  total = total + 1; pass = pass + eq_num("tcp_socket6_echo", v_sock6, 42);
+  dhoro v_accept6: songkhya = scenario("tcp6_accept_addr", tokio_block_on_task(server8));
+  total = total + 1; pass = pass + eq_num("tcp6_accept_addr", v_accept6, 101);
+  total = total + 1; pass = pass + eq_num("tcp6_accept_addr_port", tokio_addr6_port(peer8_out), tokio_tcp_local_port_stream(client8));
+  dhoro client8_c: songkhya = tokio_tcp_socket6_close(client8);
+  dhoro listener8_c: songkhya = tokio_tcp6_listener_close(listener8);
+  // v4 accept with peer addr
+  dhoro listener8v4: songkhya = tokio_tcp_bind(0);
+  dhoro port8v4: songkhya = tokio_tcp_local_port(listener8v4);
+  dhoro peer8v4_out: songkhya = tokio_addr4_loopback_new(0);
+  dhoro server8v4: KajDol<songkhya> = tokio_spawn(tcp_accept_addr_server(listener8v4, peer8v4_out));
+  dhoro client8v4: songkhya = tokio_block_on(tokio_tcp_connect(127, 0, 0, 1, port8v4));
+  dhoro client8v4_w: songkhya = tokio_block_on(tokio_tcp_write_byte(client8v4, 30));
+  total = total + 1; pass = pass + eq_num("tcp_accept_addr_echo", tokio_block_on(tokio_tcp_read_byte(client8v4)), 42);
+  dhoro server8v4_v: songkhya = tokio_block_on_task(server8v4);
+  dhoro bodlano accept8_port_match: songkhya = 0;
+  jodi tokio_addr4_port(peer8v4_out) == tokio_tcp_local_port_stream(client8v4) { accept8_port_match = 1; }
+  dhoro v_accept8: songkhya = scenario("tcp_accept_addr", tokio_addr4_is_loopback(peer8v4_out) * 100 + accept8_port_match);
+  total = total + 1; pass = pass + eq_num("tcp_accept_addr", v_accept8, 101);
+  total = total + 1; pass = pass + eq_num("tcp_accept_addr_octet0", tokio_addr4_octet(peer8v4_out, 0), 127);
+  total = total + 1; pass = pass + eq_num("tcp_accept_addr_octet_oob", tokio_addr4_octet(peer8v4_out, 4), -1);
+  dhoro client8v4_c: songkhya = tokio_tcp_stream_close(client8v4);
+  dhoro listener8v4_c: songkhya = tokio_tcp_listener_close(listener8v4);
+  // ---- Step 8: fs permissions + metadata ext + mode ----
+  dhoro fs8_rm0: songkhya = tokio_fs_remove("tokio-step8.txt");
+  dhoro opts8: songkhya = tokio_fs_open_options_new();
+  total = total + 1; pass = pass + eq_num("fs_open_options_mode_default", tokio_fs_open_options_mode_value(opts8), 438);
+  dhoro opts8_w: songkhya = tokio_fs_open_options_write(opts8, 1);
+  dhoro opts8_c: songkhya = tokio_fs_open_options_create(opts8, 1);
+  dhoro opts8_t: songkhya = tokio_fs_open_options_truncate(opts8, 1);
+  dhoro opts8_mode: songkhya = tokio_fs_open_options_mode(opts8, 384);
+  total = total + 1; pass = pass + eq_num("fs_open_options_mode_value", tokio_fs_open_options_mode_value(opts8), 384);
+  dhoro fs8_f: songkhya = tokio_fs_open_options_open(opts8, "tokio-step8.txt");
+  dhoro fs8_w1: songkhya = tokio_block_on(tokio_fs_write_byte(fs8_f, 42));
+  dhoro fs8_fc: songkhya = tokio_fs_close(fs8_f);
+  dhoro meta8: songkhya = tokio_fs_metadata("tokio-step8.txt");
+  dhoro meta8_created_mode: songkhya = tokio_fs_metadata_permissions_mode(meta8);
+  total = total + 1; pass = pass + eq_num("fs_created_mode_600", meta8_created_mode, 384);
+  total = total + 1; pass = pass + eq_num("fs_set_permissions", tokio_fs_set_permissions("tokio-step8.txt", 416), 1);
+  dhoro meta8b: songkhya = tokio_fs_metadata("tokio-step8.txt");
+  dhoro meta8_set_mode: songkhya = tokio_fs_metadata_permissions_mode(meta8b);
+  dhoro v_fs8_perm: songkhya = scenario("fs_permissions_mode", meta8_created_mode + meta8_set_mode);
+  total = total + 1; pass = pass + eq_num("fs_permissions_mode", v_fs8_perm, 800);
+  dhoro bodlano meta8_bits: songkhya = 0;
+  jodi tokio_fs_metadata_uid(meta8b) > 0 { meta8_bits = meta8_bits + 1; }
+  jodi tokio_fs_metadata_gid(meta8b) > 0 { meta8_bits = meta8_bits + 1; }
+  jodi tokio_fs_metadata_mtime_sec(meta8b) > 0 { meta8_bits = meta8_bits + 1; }
+  jodi tokio_fs_metadata_nlink(meta8b) >= 1 { meta8_bits = meta8_bits + 1; }
+  jodi tokio_fs_metadata_ino(meta8b) > 0 { meta8_bits = meta8_bits + 1; }
+  dhoro v_meta8: songkhya = scenario("fs_metadata_ext", meta8_bits);
+  total = total + 1; pass = pass + eq_num("fs_metadata_ext", v_meta8, 5);
+  dhoro bodlano meta8_nsec_ok: songkhya = 0;
+  jodi tokio_fs_metadata_mtime_nsec(meta8b) >= 0 { meta8_nsec_ok = 1; }
+  total = total + 1; pass = pass + eq_num("fs_metadata_mtime_nsec_ok", meta8_nsec_ok, 1);
+  dhoro opts8rw: songkhya = tokio_fs_open_options_new();
+  dhoro opts8rw_r: songkhya = tokio_fs_open_options_read(opts8rw, 1);
+  dhoro opts8rw_w: songkhya = tokio_fs_open_options_write(opts8rw, 1);
+  dhoro fs8_g: songkhya = tokio_fs_open_options_open(opts8rw, "tokio-step8.txt");
+  total = total + 1; pass = pass + eq_num("fs_file_set_permissions", tokio_block_on(tokio_fs_file_set_permissions_async(fs8_g, 384)), 1);
+  dhoro meta8c: songkhya = tokio_fs_metadata("tokio-step8.txt");
+  total = total + 1; pass = pass + eq_num("fs_file_set_permissions_mode", tokio_fs_metadata_permissions_mode(meta8c), 384);
+  dhoro fs8_gc: songkhya = tokio_fs_close(fs8_g);
+  total = total + 1; pass = pass + eq_num("fs_set_permissions_async", tokio_block_on(tokio_fs_set_permissions_async("tokio-step8.txt", 416)), 1);
+  total = total + 1; pass = pass + eq_num("fs_set_permissions_missing", tokio_fs_set_permissions("tokio-step8-missing.txt", 416), -1);
+  dhoro fs8_rm1: songkhya = tokio_fs_remove("tokio-step8.txt");
+  // ---- Step 8: runtime start_paused wiring ----
+  dhoro bodlano b8: Builder = tokio_builder_new_current_thread();
+  dhoro b8_time: songkhya = tokio_builder_enable_time(&bodlano b8);
+  dhoro b8_sp: songkhya = tokio_builder_start_paused(&bodlano b8, 1);
+  total = total + 1; pass = pass + eq_num("builder_is_start_paused", tokio_builder_is_start_paused(&b8), 1);
+  dhoro rt8: Runtime = tokio_builder_build(&b8);
+  total = total + 1; pass = pass + eq_num("runtime_is_start_paused", tokio_runtime_is_start_paused(&rt8), 1);
+  dhoro bodlano rt8_clock_ok: songkhya = 0;
+  jodi tokio_runtime_clock(&rt8) != 0 { rt8_clock_ok = 1; }
+  total = total + 1; pass = pass + eq_num("runtime_clock_present", rt8_clock_ok, 1);
+  dhoro rt8_t0: songkhya = tokio_runtime_paused_now_ms(&rt8);
+  dhoro rt8_sleep: songkhya = tokio_block_on(tokio_runtime_sleep(&rt8, 100));
+  dhoro v_paused8: songkhya = scenario("start_paused_sleep", tokio_runtime_paused_now_ms(&rt8) - rt8_t0);
+  total = total + 1; pass = pass + eq_num("start_paused_sleep", v_paused8, 100);
+  dhoro rt8_adv: songkhya = tokio_runtime_advance(&rt8, 25);
+  total = total + 1; pass = pass + eq_num("runtime_advance_delta", tokio_runtime_paused_now_ms(&rt8) - rt8_t0, 125);
+  total = total + 1; pass = pass + eq_num("runtime_timeout_ready", tokio_block_on(tokio_runtime_timeout(&rt8, 50, tokio_ready(42))), 42);
+  dhoro rt8_iv: songkhya = tokio_runtime_paused_interval_new(&rt8, 50);
+  total = total + 1; pass = pass + eq_num("runtime_paused_interval_tick1", tokio_block_on(tokio_time_paused_interval_tick(rt8_iv)), 1);
+  dhoro rt8_adv2: songkhya = tokio_runtime_advance(&rt8, 50);
+  total = total + 1; pass = pass + eq_num("runtime_paused_interval_tick2", tokio_block_on(tokio_time_paused_interval_tick(rt8_iv)), 2);
+  dhoro clock8_injected: songkhya = tokio_time_paused_new();
+  dhoro bodlano b8b: Builder = tokio_builder_new_current_thread();
+  dhoro b8b_clock: songkhya = tokio_builder_clock(&bodlano b8b, clock8_injected);
+  dhoro rt8b: Runtime = tokio_builder_build(&b8b);
+  total = total + 1; pass = pass + eq_num("builder_clock_injected", tokio_runtime_clock(&rt8b), clock8_injected);
+  dhoro rt8b_t0: songkhya = tokio_runtime_paused_now_ms(&rt8b);
+  dhoro rt8b_sleep: songkhya = tokio_block_on(tokio_runtime_sleep(&rt8b, 30));
+  total = total + 1; pass = pass + eq_num("builder_clock_sleep_delta", tokio_runtime_paused_now_ms(&rt8b) - rt8b_t0, 30);
+  dhoro rt8c: Runtime = tokio_runtime_new_current_thread();
+  total = total + 1; pass = pass + eq_num("runtime_not_start_paused", tokio_runtime_is_start_paused(&rt8c), 0);
+  total = total + 1; pass = pass + eq_num("runtime_no_clock", tokio_runtime_clock(&rt8c), 0);
+  total = total + 1; pass = pass + eq_num("runtime_paused_now_none", tokio_runtime_paused_now_ms(&rt8c), -1);
+  total = total + 1; pass = pass + eq_num("runtime_advance_none", tokio_runtime_advance(&rt8c, 10), -1);
+  // ---- Step 8: RwLock downgrade/upgrade + mutex poison ----
+  dhoro rw8: songkhya = tokio_rwlock_new(5);
+  dhoro rw8_w: songkhya = tokio_block_on(tokio_rwlock_write_owned(rw8));
+  dhoro rw8_set: songkhya = tokio_guard_set_value(rw8_w, 42);
+  total = total + 1; pass = pass + eq_num("rwlock_guard_downgrade", tokio_rwlock_guard_downgrade(rw8_w), 1);
+  total = total + 1; pass = pass + eq_num("rwlock_downgraded_kind", tokio_guard_kind(rw8_w), 2);
+  total = total + 1; pass = pass + eq_num("rwlock_downgraded_readers", tokio_rwlock_readers(rw8), 1);
+  total = total + 1; pass = pass + eq_num("rwlock_downgrade_again_rejected", tokio_rwlock_guard_downgrade(rw8_w), -3);
+  dhoro bodlano rw8_try_write_blocked: songkhya = 0;
+  jodi tokio_rwlock_try_write_owned(rw8) == 0 { rw8_try_write_blocked = 1; }
+  dhoro v_downgrade8: songkhya = scenario("rwlock_downgrade", tokio_guard_value(rw8_w) * 10 + rw8_try_write_blocked);
+  total = total + 1; pass = pass + eq_num("rwlock_downgrade", v_downgrade8, 421);
+  dhoro rw8_r2: songkhya = tokio_rwlock_try_read_owned(rw8);
+  total = total + 1; pass = pass + eq_num("rwlock_try_upgrade_blocked", tokio_rwlock_guard_try_upgrade(rw8_w), 0);
+  total = total + 1; pass = pass + eq_num("rwlock_try_upgrade_stays_read", tokio_guard_kind(rw8_w), 2);
+  dhoro rw8_r2_rel: songkhya = tokio_guard_release(rw8_r2);
+  total = total + 1; pass = pass + eq_num("rwlock_guard_upgrade_async", tokio_block_on(tokio_rwlock_guard_upgrade(rw8_w)), 1);
+  total = total + 1; pass = pass + eq_num("rwlock_upgraded_kind", tokio_guard_kind(rw8_w), 3);
+  total = total + 1; pass = pass + eq_num("rwlock_upgraded_readers", tokio_rwlock_readers(rw8), 0);
+  dhoro rw8_set2: songkhya = tokio_guard_set_value(rw8_w, 43);
+  total = total + 1; pass = pass + eq_num("rwlock_upgraded_write_through", tokio_rwlock_value(rw8), 43);
+  dhoro rw8_rel: songkhya = tokio_guard_release(rw8_w);
+  total = total + 1; pass = pass + eq_num("rwlock_upgrade_released_rejected", tokio_rwlock_guard_try_upgrade(rw8_w), -3);
+  dhoro mx8: songkhya = tokio_mutex_new(40);
+  total = total + 1; pass = pass + eq_num("mutex_is_poisoned", tokio_mutex_is_poisoned(mx8), 0);
+  dhoro mx8_g1: songkhya = tokio_block_on(tokio_mutex_lock_owned(mx8));
+  dhoro mx8_set: songkhya = tokio_guard_set_value(mx8_g1, 42);
+  dhoro mx8_rel1: songkhya = tokio_guard_release(mx8_g1);
+  dhoro mx8_g2: songkhya = tokio_block_on(tokio_mutex_lock_owned(mx8));
+  dhoro v_poison8: songkhya = scenario("mutex_poison_free", tokio_guard_value(mx8_g2));
+  total = total + 1; pass = pass + eq_num("mutex_poison_free", v_poison8, 42);
+  dhoro mx8_rel2: songkhya = tokio_guard_release(mx8_g2);
+  // ---- Step 8: io read_line / lines ----
+  dhoro dup8: songkhya = tokio_duplex_new(16);
+  dhoro dup8_a: songkhya = tokio_duplex_a(dup8);
+  dhoro dup8_b: songkhya = tokio_duplex_b(dup8);
+  dhoro dup8_w1: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 97));
+  dhoro dup8_w2: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 98));
+  dhoro dup8_w3: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 10));
+  dhoro dup8_w4: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 99));
+  dhoro dup8_w5: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 100));
+  dhoro dup8_w6: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 13));
+  dhoro dup8_w7: songkhya = tokio_block_on(tokio_duplex_write_byte(dup8_a, 10));
+  dhoro dup8_sh: songkhya = tokio_duplex_shutdown_write(dup8_a);
+  dhoro br8: songkhya = tokio_bufreader_new(TOKIO_IO_DUPLEX, dup8_b, 4);
+  dhoro line8_buf: songkhya = tokio_io_buf_new(16);
+  dhoro line8_n: songkhya = tokio_block_on(tokio_bufreader_read_line(br8, line8_buf));
+  total = total + 1; pass = pass + eq_num("io_read_line_n", line8_n, 3);
+  dhoro v_line8: songkhya = scenario("io_read_line", tokio_io_buf_sum(line8_buf));
+  total = total + 1; pass = pass + eq_num("io_read_line", v_line8, 205);
+  dhoro lines8: songkhya = tokio_bufreader_lines_new(br8);
+  dhoro lines8_buf: songkhya = tokio_io_buf_new(16);
+  dhoro lines8_n1: songkhya = tokio_block_on(tokio_lines_next_line(lines8, lines8_buf));
+  total = total + 1; pass = pass + eq_num("io_lines_first_len", lines8_n1, 2);
+  total = total + 1; pass = pass + eq_num("io_lines_first_sum", tokio_io_buf_sum(lines8_buf), 199);
+  dhoro lines8_n2: songkhya = tokio_block_on(tokio_lines_next_line(lines8, lines8_buf));
+  dhoro bodlano lines8_eof: songkhya = 0;
+  jodi lines8_n2 == -1 { lines8_eof = 1; }
+  dhoro v_lines8: songkhya = scenario("io_lines", lines8_n1 * 100 + 2 * 10 + lines8_eof);
+  total = total + 1; pass = pass + eq_num("io_lines", v_lines8, 221);
+  total = total + 1; pass = pass + eq_num("io_read_line_eof", tokio_block_on(tokio_bufreader_read_line(br8, line8_buf)), 0);
+  // Step 8 aliases
+  dhoro alias_sock6: songkhya = tokio_tcp_socket6_notun();
+  dhoro alias_sock6_bound: songkhya = tokio_tcp_socket6_badhho(alias_sock6, 0);
+  dhoro bodlano alias_sock6_ok: songkhya = 0;
+  jodi alias_sock6_bound > 0 { alias_sock6_ok = 1; }
+  total = total + 1; pass = pass + eq_num("step8_banglish_alias_socket6", alias_sock6_ok, 1);
+  dhoro alias_sock6_c: songkhya = tokio_tcp_socket6_close(alias_sock6);
+  dhoro alias_rw8: songkhya = tokio_rwlock_new(42);
+  dhoro alias_rw8_w: songkhya = tokio_block_on(tokio_rwlock_write_owned(alias_rw8));
+  total = total + 1; pass = pass + eq_num("step8_banglish_alias_downgrade", tokio_rwlock_pahardar_namano(alias_rw8_w), 1);
+  dhoro alias_rw8_rel: songkhya = tokio_guard_release(alias_rw8_w);
+  dhoro alias_sock6b: songkhya = টোকিও_টিসিপি_সকেট_ছয়_নতুন();
+  dhoro alias_sock6b_bound: songkhya = টোকিও_টিসিপি_সকেট_ছয়_বাঁধো(alias_sock6b, 0);
+  dhoro bodlano alias_sock6b_ok: songkhya = 0;
+  jodi alias_sock6b_bound > 0 { alias_sock6b_ok = 1; }
+  total = total + 1; pass = pass + eq_num("step8_bangla_alias_socket6", alias_sock6b_ok, 1);
+  dhoro alias_sock6b_c: songkhya = tokio_tcp_socket6_close(alias_sock6b);
+  dhoro alias_rw8b: songkhya = tokio_rwlock_new(42);
+  dhoro alias_rw8b_w: songkhya = tokio_block_on(tokio_rwlock_write_owned(alias_rw8b));
+  total = total + 1; pass = pass + eq_num("step8_bangla_alias_downgrade", টোকিও_আরডব্লিউলক_পাহারাদার_নামানো(alias_rw8b_w), 1);
+  dhoro alias_rw8b_rel: songkhya = tokio_guard_release(alias_rw8b_w);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

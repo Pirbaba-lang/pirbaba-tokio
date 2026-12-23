@@ -27,6 +27,22 @@ fn main() {
     let workers_actual = multi.metrics().num_workers() as i64;
     drop(multi);
 
+    // Step 8 start_paused: a runtime built with
+    // start_paused(true) auto-advances virtual time when
+    // idle; computed here (nested block_on would panic),
+    // printed in Step 8 position below.
+    let paused_rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("start_paused runtime");
+    let start_paused_delta = paused_rt.block_on(async {
+        let t0 = Instant::now();
+        sleep(Duration::from_millis(100)).await;
+        t0.elapsed().as_millis() as i64
+    });
+    drop(paused_rt);
+
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1256,6 +1272,163 @@ fn main() {
             scenario(
                 "process_env_cwd",
                 out.stdout.iter().map(|x| *x as i64).sum::<i64>(),
+            );
+        }
+        // ---- Step 8 scenarios ----
+        // dns6_loopback / dns6_localhost_present
+        {
+            let addrs: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host("[::1]:8080")
+                    .await
+                    .unwrap()
+                    .collect();
+            let v6: Vec<_> = addrs.iter().filter(|a| a.is_ipv6()).collect();
+            assert!(!v6.is_empty());
+            let first = v6[0];
+            scenario(
+                "dns6_loopback",
+                (first.ip().is_loopback() as i64) * 1000 + first.port() as i64,
+            );
+            let local: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host("localhost:8080")
+                    .await
+                    .unwrap()
+                    .collect();
+            let present = local.iter().any(|a| a.is_ipv6()) as i64;
+            scenario("dns6_localhost_present", present);
+        }
+        // tcp_socket6_echo / tcp6_accept_addr
+        {
+            use tokio::net::TcpSocket;
+            let sock = TcpSocket::new_v6().unwrap();
+            sock.set_reuseaddr(true).unwrap();
+            assert!(sock.reuseaddr().unwrap());
+            sock.bind("[::1]:0".parse().unwrap()).unwrap();
+            let listener = sock.listen(128).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, peer) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                (peer.ip().is_loopback() as i64) * 100
+                    + (peer.port() > 0) as i64
+            });
+            let client_sock = TcpSocket::new_v6().unwrap();
+            client_sock.set_reuseaddr(true).unwrap();
+            let client_addr: std::net::SocketAddr =
+                format!("[::1]:{port}").parse().unwrap();
+            let mut client = client_sock.connect(client_addr).await.unwrap();
+            client.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            client.read_exact(&mut reply).await.unwrap();
+            scenario("tcp_socket6_echo", reply[0] as i64);
+            scenario("tcp6_accept_addr", server.await.unwrap());
+        }
+        // tcp_accept_addr
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, peer) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                peer
+            });
+            let mut client =
+                TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let client_local_port = client.local_addr().unwrap().port();
+            client.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            client.read_exact(&mut reply).await.unwrap();
+            assert_eq!(reply[0], 42);
+            let peer = server.await.unwrap();
+            scenario(
+                "tcp_accept_addr",
+                (peer.ip().is_loopback() as i64) * 100
+                    + (peer.port() == client_local_port) as i64,
+            );
+        }
+        // fs_permissions_mode / fs_metadata_ext
+        {
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+            let _ = tokio::fs::remove_file("tokio-step8.txt").await;
+            let mut f = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open("tokio-step8.txt")
+                .await
+                .unwrap();
+            f.write_all(&[42]).await.unwrap();
+            drop(f);
+            let created_mode =
+                tokio::fs::metadata("tokio-step8.txt").await.unwrap().mode()
+                    & 0o7777;
+            tokio::fs::set_permissions(
+                "tokio-step8.txt",
+                std::fs::Permissions::from_mode(0o640),
+            )
+            .await
+            .unwrap();
+            let meta = tokio::fs::metadata("tokio-step8.txt").await.unwrap();
+            let set_mode = meta.mode() & 0o7777;
+            scenario(
+                "fs_permissions_mode",
+                created_mode as i64 + set_mode as i64,
+            );
+            let bits = (meta.uid() > 0) as i64
+                + (meta.gid() > 0) as i64
+                + (meta.mtime() > 0) as i64
+                + (meta.nlink() >= 1) as i64
+                + (meta.ino() > 0) as i64;
+            scenario("fs_metadata_ext", bits);
+            let _ = tokio::fs::remove_file("tokio-step8.txt").await;
+        }
+        // start_paused_sleep (computed before rt above)
+        scenario("start_paused_sleep", start_paused_delta);
+        // rwlock_downgrade
+        {
+            let rw = RwLock::new(5i64);
+            let mut g = rw.write().await;
+            *g = 42;
+            let g = tokio::sync::RwLockWriteGuard::downgrade(g);
+            let blocked = rw.try_write().is_err() as i64;
+            scenario("rwlock_downgrade", *g * 10 + blocked);
+            drop(g);
+        }
+        // mutex_poison_free (Tokio Mutex never poisons)
+        {
+            let mx = Mutex::new(40i64);
+            {
+                let mut g = mx.lock().await;
+                *g = 42;
+            }
+            scenario("mutex_poison_free", *mx.lock().await);
+        }
+        // io_read_line / io_lines
+        {
+            use tokio::io::AsyncBufReadExt;
+            let (mut a, b) = duplex(16);
+            a.write_all(b"ab\ncd\r\n").await.unwrap();
+            a.shutdown().await.unwrap();
+            let mut br = BufReader::with_capacity(4, b);
+            let mut line = String::new();
+            let n = br.read_line(&mut line).await.unwrap();
+            assert_eq!(n, 3);
+            scenario(
+                "io_read_line",
+                line.bytes().map(|x| x as i64).sum::<i64>(),
+            );
+            let mut lines = br.lines();
+            let first = lines.next_line().await.unwrap().unwrap();
+            assert_eq!(first, "cd");
+            let eof = lines.next_line().await.unwrap().is_none() as i64;
+            scenario(
+                "io_lines",
+                first.len() as i64 * 100 + 2 * 10 + eof,
             );
         }
     });

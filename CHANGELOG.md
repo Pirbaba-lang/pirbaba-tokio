@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.8.0 — Step 8: IPv6 DNS/TcpSocket v6 + fs permissions/metadata + start_paused + downgrade/read_line (2026-12-23)
+
+- net: `lookup_host` IPv6 results (count, first into
+  addr6 cell, new-cell and async forms, oracle-checked
+  ::1 + localhost presence); `TcpSocket` v6
+  (new/bind_addr/bind_loopback/listen/connect_addr/
+  connect_loopback, reuse_addr/reuse_port/nodelay/
+  only_v6 options, oracle echo-checked); TcpListener
+  accept with peer addr filled into a caller addr4/
+  addr6 cell (oracle-checked loopback + peer port).
+- fs: `set_permissions` + file `set_permissions`
+  (chmod/fchmod), metadata ext (permissions_mode,
+  uid, gid, mtime sec/nsec, nlink, ino), OpenOptions
+  unix `mode` ext (default 0o666); oracle-checked
+  0o600 create + 0o640 set + metadata bits.
+- runtime: `start_paused` builder wiring — runtime
+  owns or injects a paused clock cell;
+  `tokio_runtime_sleep`/`_timeout`/paused-interval
+  run on it with auto-advance (oracle-checked vs
+  `start_paused(true)`). Plain `tokio_sleep` stays
+  real-time (no executor clock hook, TK13).
+- sync: RwLock write-guard downgrade to read guard in
+  place (oracle-checked); try/async upgrade as a
+  documented extension (Tokio has no upgrade);
+  Mutex poison-free semantics documented +
+  `tokio_mutex_is_poisoned` always 0 (oracle-checked
+  relock).
+- io: `read_line` byte form into a caller io_buf +
+  `Lines`/`next_line` stripping \n/\r\n, -1 at EOF
+  (oracle-checked). No lekha/String result (TK10).
+- Trimmed, not faked: SocketAddr type (packed cells,
+  TK15), accept tuple return (TK1), custom_flags,
+  Permissions/Metadata/SystemTime value types.
+- No new Pirbaba problem: Step 8 hit only extensions
+  of TK1/TK10/TK11/TK13/TK15 (TK15's IPv6 DNS +
+  TcpSocket v6 and TK13's start_paused wiring are now
+  partially addressed in cell shape); a no-new-problem
+  note was sent to the creator chat.
+- Step 7 verdict was CI run 51279632922 green,
+  PASS 359/359, oracle 96 exact + 1 divergence.
+
 ## 0.7.0 — Step 7: fs OpenOptions/offset io + IPv6 + AsyncFd + owned guards + process env/cwd (2026-12-23)
 
 - fs: `OpenOptions` builder (read/write/append/
