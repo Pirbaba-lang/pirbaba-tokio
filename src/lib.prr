@@ -2793,7 +2793,7 @@ kaj tk_lookup_host(host_ptr: songkhya, port: songkhya, want_count: songkhya) -> 
   dhoro res: songkhya = tk_buf(1);
   dhoro bodlano rc: songkhya = 0;
   onirapod {
-    rc = getaddrinfo(rupantor::<*sthir osongkhya8>(host_ptr), rupantor::<*sthir osongkhya8>(service), hints, res);
+    rc = rupantor::<songkhya>(getaddrinfo(rupantor::<*sthir osongkhya8>(host_ptr), rupantor::<*sthir osongkhya8>(service), hints, res));
   }
   jodi rc != 0 { ferot 0; }
   dhoro bodlano node: songkhya = tk_w(res, 0);
