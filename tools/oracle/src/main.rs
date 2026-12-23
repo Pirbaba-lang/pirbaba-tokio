@@ -8,7 +8,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Barrier, Mutex, Notify, OnceCell, RwLock, Semaphore};
-use tokio::time::{interval, sleep, sleep_until, timeout, timeout_at, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{interval, sleep, sleep_until, timeout, timeout_at, Instant, MissedTickBehavior};
 
 fn scenario(name: &str, v: i64) {
     println!("SCENARIO {name}={v}");
@@ -318,5 +320,124 @@ fn main() {
         // metrics_block_on (spawned computation value)
         let v = tokio::spawn(async { (1 + 1) * 2 }).await.unwrap();
         scenario("metrics_block_on", v);
+        // ---- Step 3 ----
+        // mpsc_unbounded_sum
+        let (tx, mut rx) = mpsc::unbounded_channel::<i64>();
+        for i in 1..=5 {
+            tx.send(i).unwrap();
+        }
+        drop(tx);
+        let mut sum = 0i64;
+        while let Some(v) = rx.recv().await {
+            sum += v;
+        }
+        scenario("mpsc_unbounded_sum", sum);
+        // mpsc_reserve: permit blocks try_send, permit.send lands
+        let (tx, mut rx) = mpsc::channel::<i64>(1);
+        let permit = tx.reserve().await.unwrap();
+        let try_code = match tx.try_send(99) {
+            Ok(()) => 1,
+            Err(mpsc::error::TrySendError::Full(_)) => -1,
+            Err(mpsc::error::TrySendError::Closed(_)) => 0,
+        };
+        permit.send(7);
+        let recv = rx.recv().await.unwrap();
+        scenario("mpsc_reserve", 100 + (try_code + 1) * 10 + recv);
+        // mpsc_counts: sender_strong_count, one receiver
+        // (Tokio mpsc has a single Receiver, no clone/count)
+        let (tx, rx) = mpsc::channel::<i64>(4);
+        let _tx2 = tx.clone();
+        scenario("mpsc_counts", rx.sender_strong_count() as i64 * 10 + 1);
+        drop(rx);
+        // broadcast_send_receivers (send returns receiver count)
+        let (tx, _rx1) = broadcast::channel::<i64>(4);
+        let _rx2 = tx.subscribe();
+        scenario("broadcast_send_receivers", tx.send(5).unwrap() as i64);
+        // broadcast_closed_recv
+        let (tx, mut rx) = broadcast::channel::<i64>(4);
+        drop(tx);
+        scenario(
+            "broadcast_closed_recv",
+            match rx.recv().await {
+                Err(broadcast::error::RecvError::Closed) => -1,
+                _ => 0,
+            },
+        );
+        // broadcast_lagged_recv (cap 2, send 3, recv lags)
+        let (tx, mut rx) = broadcast::channel::<i64>(2);
+        tx.send(10).unwrap();
+        tx.send(20).unwrap();
+        tx.send(30).unwrap();
+        scenario(
+            "broadcast_lagged_recv",
+            match rx.recv().await {
+                Err(broadcast::error::RecvError::Lagged(_)) => -2,
+                _ => 0,
+            },
+        );
+        // watch_wait_for
+        let (tx, mut rx) = watch::channel(1i64);
+        let waiter = tokio::spawn(async move {
+            let v = rx.wait_for(|v| *v == 42).await.unwrap();
+            *v
+        });
+        tx.send(42).unwrap();
+        scenario("watch_wait_for", waiter.await.unwrap());
+        // interval_burst_ok (default MissedTickBehavior::Burst)
+        let mut iv = interval(Duration::from_millis(10));
+        iv.set_missed_tick_behavior(MissedTickBehavior::Burst);
+        iv.tick().await;
+        sleep(Duration::from_millis(35)).await;
+        let t0 = Instant::now();
+        iv.tick().await;
+        iv.tick().await;
+        iv.tick().await;
+        scenario(
+            "interval_burst_ok",
+            if t0.elapsed() < Duration::from_millis(25) {
+                1
+            } else {
+                0
+            },
+        );
+        // timeout_elapsed_flag: elapsed vs future returning -1
+        let elapsed = timeout(Duration::from_millis(5), sleep(Duration::from_millis(50))).await;
+        let flag1 = if elapsed.is_err() { 1 } else { 0 };
+        let ok = timeout(Duration::from_millis(50), std::future::ready(-1i64)).await;
+        let flag2 = if ok.is_err() { 1 } else { 0 };
+        scenario("timeout_elapsed_flag", flag1 * 10 + flag2);
+        // tcp echo over loopback + try_read would-block
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2];
+            stream.read_exact(&mut buf).await.unwrap();
+            stream.write_all(&[buf[0] + buf[1]]).await.unwrap();
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut one = [0u8; 1];
+        let wouldblock = match stream.try_read(&mut one) {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -2,
+            _ => 0,
+        };
+        stream.write_all(&[30, 12]).await.unwrap();
+        let mut reply = [0u8; 1];
+        stream.read_exact(&mut reply).await.unwrap();
+        scenario("tcp_echo_sum", reply[0] as i64);
+        scenario("tcp_try_read_wouldblock", wouldblock);
+        server.await.unwrap();
+        // fs_roundtrip_sum
+        tokio::fs::write("tokio-step3-test.txt", [20u8, 22])
+            .await
+            .unwrap();
+        let data = tokio::fs::read("tokio-step3-test.txt").await.unwrap();
+        tokio::fs::remove_file("tokio-step3-test.txt")
+            .await
+            .unwrap();
+        scenario(
+            "fs_roundtrip_sum",
+            data.iter().map(|b| *b as i64).sum::<i64>(),
+        );
     });
 }

@@ -4,12 +4,15 @@ byabohar tokio;
 // Consumer proof: a downstream program using pirbaba-tokio
 // as a path dependency, exactly as an external user would.
 // Expected output:
-// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1
+// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42
 ekshathe kaj wait_all(os: songkhya, nt: songkhya, sem: songkhya) -> songkhya {
   dhoro v: songkhya = opekkha tokio_oneshot_recv(os);
   dhoro n: songkhya = opekkha tokio_notify_notified(nt);
   dhoro s: songkhya = opekkha tokio_semaphore_acquire(sem);
   ferot v * 100 + n * 10 + s;
+}
+ekshathe kaj watch_wait(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_watch_wait_for(cell, 42);
 }
 kaj mul() -> songkhya {
   dhoro bodlano b: Builder = tokio_builder_new_current_thread();
@@ -22,6 +25,10 @@ kaj mul() -> songkhya {
   dhoro sem: songkhya = tokio_semaphore_new(1);
   dhoro t0: songkhya = tokio_instant_now_ms();
   dhoro packed: songkhya = tokio_runtime_block_on(&rt, wait_all(os, nt, sem));
+  dhoro wf: songkhya = tokio_watch_new(1);
+  dhoro wf_task: KajDol<songkhya> = tokio_spawn(watch_wait(wf));
+  dhoro wf_send: songkhya = tokio_watch_send(wf, 42);
+  dhoro watch_v: songkhya = tokio_block_on_task(wf_task);
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -33,6 +40,8 @@ kaj mul() -> songkhya {
   dhoro h: songkhya = songkhya_chhapao(packed % 10);
   dhoro i: songkhya = chhapao(" elapsed_ok=");
   dhoro j: songkhya = songkhya_chhapao(elapsed_ok);
-  dhoro k: songkhya = chhapao_line("");
+  dhoro k: songkhya = chhapao(" watch=");
+  dhoro l: songkhya = songkhya_chhapao(watch_v);
+  dhoro m: songkhya = chhapao_line("");
   ferot 0;
 }

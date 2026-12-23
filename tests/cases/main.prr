@@ -172,6 +172,63 @@ ekshathe kaj barrier_scenario(cell: songkhya) -> songkhya {
   dhoro c: songkhya = opekkha t3;
   ferot a + b + c;
 }
+ekshathe kaj ub_consume(cell: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_mpsc_unbounded_recv(cell);
+    jodi v == -1 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj watch_wait_for_task(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_watch_wait_for(cell, 42);
+}
+ekshathe kaj interval_burst_scenario(cell: songkhya) -> songkhya {
+  dhoro a: songkhya = opekkha tokio_interval_tick(cell);
+  dhoro z: songkhya = opekkha tokio_sleep(35);
+  dhoro t0: songkhya = tokio_instant_now_ms();
+  dhoro b: songkhya = opekkha tokio_interval_tick(cell);
+  dhoro c: songkhya = opekkha tokio_interval_tick(cell);
+  dhoro d: songkhya = opekkha tokio_interval_tick(cell);
+  jodi tokio_elapsed_ms(t0) < 25 { ferot 1; }
+  ferot 0;
+}
+ekshathe kaj tcp_echo_server(listener: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_accept(listener);
+  dhoro a: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro b: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, a + b);
+  dhoro e: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot (a + b) * 10 + (e + 1);
+}
+ekshathe kaj tcp_echo_client(listener: songkhya, port: songkhya, wb_cell: songkhya, packed_cell: songkhya) -> songkhya {
+  dhoro server: KajDol<songkhya> = tokio_spawn(tcp_echo_server(listener));
+  dhoro stream: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
+  dhoro wb: songkhya = tokio_tcp_try_read_byte(stream);
+  dhoro sent: songkhya = tokio_oneshot_send(wb_cell, wb);
+  dhoro w1: songkhya = opekkha tokio_tcp_write_byte(stream, 30);
+  dhoro w2: songkhya = opekkha tokio_tcp_write_byte(stream, 12);
+  dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro sh: songkhya = tokio_tcp_shutdown_write(stream);
+  dhoro packed: songkhya = opekkha server;
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  dhoro sent2: songkhya = tokio_oneshot_send(packed_cell, packed);
+  ferot v;
+}
+ekshathe kaj fs_roundtrip() -> songkhya {
+  dhoro f: songkhya = tokio_fs_create("tokio-step3-test.txt");
+  dhoro w1: songkhya = opekkha tokio_fs_write_byte(f, 20);
+  dhoro w2: songkhya = opekkha tokio_fs_write_byte(f, 22);
+  dhoro c1: songkhya = tokio_fs_close(f);
+  dhoro g: songkhya = tokio_fs_open("tokio-step3-test.txt");
+  dhoro a: songkhya = opekkha tokio_fs_read_byte(g);
+  dhoro b: songkhya = opekkha tokio_fs_read_byte(g);
+  dhoro c2: songkhya = tokio_fs_close(g);
+  dhoro r: songkhya = tokio_fs_remove("tokio-step3-test.txt");
+  ferot a + b;
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -399,6 +456,135 @@ kaj mul() -> songkhya {
   total = total + 1; pass = pass + eq_num("step2_banglish_alias", tokio_oncecell_bosao(oc2, 3), 1);
   dhoro oc3: songkhya = টোকিও_ওয়ান্সসেল_নতুন();
   total = total + 1; pass = pass + eq_num("step2_bangla_alias", টোকিও_ওয়ান্সসেল_বসাও(oc3, 4), 1);
+
+  // ---- Step 3 ----
+  // mpsc unbounded: send 1..=5 with no receiver polling
+  dhoro ub: songkhya = tokio_mpsc_unbounded_new();
+  dhoro bodlano ub_i: songkhya = 1;
+  jotokkhon ub_i <= 5 {
+    dhoro ub_s: songkhya = tokio_mpsc_unbounded_try_send(ub, ub_i);
+    ub_i = ub_i + 1;
+  }
+  dhoro ub_drop: songkhya = tokio_mpsc_unbounded_sender_drop(ub);
+  dhoro v_ub: songkhya = scenario("mpsc_unbounded_sum", tokio_block_on(ub_consume(ub)));
+  total = total + 1; pass = pass + eq_num("mpsc_unbounded_sum", v_ub, 15);
+  total = total + 1; pass = pass + eq_num("mpsc_unbounded_closed", tokio_mpsc_unbounded_is_closed(ub), 1);
+  // unbounded ring grows past initial cap 4
+  dhoro ub2: songkhya = tokio_mpsc_unbounded_new();
+  dhoro bodlano ub2_i: songkhya = 1;
+  jotokkhon ub2_i <= 10 {
+    dhoro ub2_s: songkhya = tokio_mpsc_unbounded_try_send(ub2, ub2_i);
+    ub2_i = ub2_i + 1;
+  }
+  total = total + 1; pass = pass + eq_num("mpsc_unbounded_grown_len", tokio_mpsc_unbounded_len(ub2), 10);
+  dhoro ub2_drop: songkhya = tokio_mpsc_unbounded_sender_drop(ub2);
+  total = total + 1; pass = pass + eq_num("mpsc_unbounded_grown_sum", tokio_block_on(ub_consume(ub2)), 55);
+  // reserve: permit blocks try_send, send_reserved lands
+  dhoro rv: songkhya = tokio_mpsc_new(1);
+  dhoro rv_permit: songkhya = tokio_block_on(tokio_mpsc_reserve(rv));
+  dhoro rv_try: songkhya = tokio_mpsc_try_send(rv, 99);
+  dhoro rv_send: songkhya = tokio_mpsc_send_reserved(rv, 7);
+  dhoro rv_recv: songkhya = tokio_block_on(tokio_mpsc_recv(rv));
+  dhoro v_rv: songkhya = scenario("mpsc_reserve", rv_permit * 100 + (rv_try + 1) * 10 + rv_recv);
+  total = total + 1; pass = pass + eq_num("mpsc_reserve", v_rv, 107);
+  total = total + 1; pass = pass + eq_num("mpsc_reserve_send_ok", rv_send, 1);
+  total = total + 1; pass = pass + eq_num("mpsc_reserved_released", tokio_mpsc_reserved(rv), 0);
+  dhoro rv2: songkhya = tokio_mpsc_try_reserve(rv);
+  dhoro rv2_rel: songkhya = tokio_mpsc_release_reserve(rv);
+  total = total + 1; pass = pass + eq_num("mpsc_try_reserve_again", tokio_mpsc_try_reserve(rv), 1);
+  // sender/receiver counts; last receiver drop closes sends
+  dhoro ct: songkhya = tokio_mpsc_new(4);
+  dhoro ct_sc: songkhya = tokio_mpsc_sender_clone(ct);
+  dhoro ct_rc: songkhya = tokio_mpsc_receiver_clone(ct);
+  // Tokio mpsc has one Receiver; receiver_clone here is a
+  // documented divergence, so the scenario counts senders
+  // plus the single-receiver baseline.
+  dhoro v_ct: songkhya = scenario("mpsc_counts", tokio_mpsc_sender_count(ct) * 10 + 1);
+  total = total + 1; pass = pass + eq_num("mpsc_counts", v_ct, 21);
+  total = total + 1; pass = pass + eq_num("mpsc_receiver_count_divergence", tokio_mpsc_receiver_count(ct), 2);
+  dhoro ct_rd1: songkhya = tokio_mpsc_receiver_drop(ct);
+  dhoro ct_rd2: songkhya = tokio_mpsc_receiver_drop(ct);
+  total = total + 1; pass = pass + eq_num("mpsc_send_no_receivers", tokio_mpsc_try_send(ct, 1), 0);
+  // broadcast send returns receiver count; subscribe cursor
+  dhoro bc3: songkhya = tokio_broadcast_new(4);
+  dhoro bc3_cursor: songkhya = tokio_broadcast_subscribe(bc3);
+  dhoro v_bcr: songkhya = scenario("broadcast_send_receivers", tokio_broadcast_send(bc3, 5));
+  total = total + 1; pass = pass + eq_num("broadcast_send_receivers", v_bcr, 2);
+  total = total + 1; pass = pass + eq_num("broadcast_subscribe_cursor", bc3_cursor, 0);
+  total = total + 1; pass = pass + eq_num("broadcast_receiver_count", tokio_broadcast_receiver_count(bc3), 2);
+  dhoro bc3_drop: songkhya = tokio_broadcast_receiver_drop(bc3);
+  total = total + 1; pass = pass + eq_num("broadcast_receiver_count_after_drop", tokio_broadcast_receiver_count(bc3), 1);
+  // broadcast closed recv and lagged recv
+  dhoro bc4: songkhya = tokio_broadcast_new(4);
+  dhoro bc4_close: songkhya = tokio_broadcast_close(bc4);
+  dhoro v_bcc: songkhya = scenario("broadcast_closed_recv", tokio_block_on(tokio_broadcast_recv(bc4, 0)));
+  total = total + 1; pass = pass + eq_num("broadcast_closed_recv", v_bcc, -1);
+  dhoro bc5: songkhya = tokio_broadcast_new(2);
+  dhoro bc5_a: songkhya = tokio_broadcast_send(bc5, 10);
+  dhoro bc5_b: songkhya = tokio_broadcast_send(bc5, 20);
+  dhoro bc5_c: songkhya = tokio_broadcast_send(bc5, 30);
+  dhoro v_bcl: songkhya = scenario("broadcast_lagged_recv", tokio_block_on(tokio_broadcast_recv(bc5, 0)));
+  total = total + 1; pass = pass + eq_num("broadcast_lagged_recv", v_bcl, -2);
+  total = total + 1; pass = pass + eq_num("broadcast_oldest", tokio_broadcast_oldest(bc5), 1);
+  total = total + 1; pass = pass + eq_num("broadcast_recv_after_lag_jump", tokio_block_on(tokio_broadcast_recv(bc5, tokio_broadcast_oldest(bc5))), 20);
+  // watch wait_for + mark_seen; closed wait_for
+  dhoro wf: songkhya = tokio_watch_new(1);
+  dhoro wf_task: KajDol<songkhya> = tokio_spawn(watch_wait_for_task(wf));
+  dhoro wf_send: songkhya = tokio_watch_send(wf, 42);
+  dhoro v_wf: songkhya = scenario("watch_wait_for", tokio_block_on_task(wf_task));
+  total = total + 1; pass = pass + eq_num("watch_wait_for", v_wf, 42);
+  total = total + 1; pass = pass + eq_num("watch_mark_seen", tokio_watch_mark_seen(wf), 1);
+  dhoro wf2: songkhya = tokio_watch_new(1);
+  dhoro wf2_close: songkhya = tokio_watch_close(wf2);
+  total = total + 1; pass = pass + eq_num("watch_wait_for_closed", tokio_block_on(tokio_watch_wait_for(wf2, 42)), -1);
+  // interval MissedTickBehavior burst (default) + modes
+  dhoro ivb: songkhya = tokio_interval_new(10);
+  dhoro v_ivb: songkhya = scenario("interval_burst_ok", tokio_block_on(interval_burst_scenario(ivb)));
+  total = total + 1; pass = pass + eq_num("interval_burst_ok", v_ivb, 1);
+  total = total + 1; pass = pass + eq_num("interval_default_burst", tokio_interval_missed_tick_behavior(ivb), TOKIO_MISSED_BURST);
+  dhoro ivd: songkhya = tokio_interval_new_with_behavior(10, TOKIO_MISSED_DELAY);
+  total = total + 1; pass = pass + eq_num("interval_delay_mode", tokio_interval_missed_tick_behavior(ivd), TOKIO_MISSED_DELAY);
+  dhoro ivs: songkhya = tokio_interval_set_missed_tick_behavior(ivd, TOKIO_MISSED_SKIP);
+  total = total + 1; pass = pass + eq_num("interval_skip_mode", tokio_interval_missed_tick_behavior(ivd), TOKIO_MISSED_SKIP);
+  // timeout elapsed flag distinguishes elapsed from -1 value
+  dhoro flag1: songkhya = tokio_elapsed_new();
+  dhoro to_flag_v: songkhya = tokio_block_on(tokio_timeout_with_elapsed(5, tokio_sleep(50), flag1));
+  dhoro flag2: songkhya = tokio_elapsed_new();
+  dhoro to_flag_v2: songkhya = tokio_block_on(tokio_timeout_with_elapsed(50, tokio_ready(-1), flag2));
+  dhoro v_tof: songkhya = scenario("timeout_elapsed_flag", tokio_elapsed_is_elapsed(flag1) * 10 + tokio_elapsed_is_elapsed(flag2));
+  total = total + 1; pass = pass + eq_num("timeout_elapsed_flag", v_tof, 10);
+  total = total + 1; pass = pass + eq_num("timeout_flag_values", to_flag_v + to_flag_v2, -2);
+  // tcp echo over loopback, would-block, EOF after shutdown
+  dhoro listener: songkhya = tokio_tcp_bind(0);
+  dhoro bodlano port_ok: songkhya = 0;
+  jodi tokio_tcp_local_port(listener) > 0 { port_ok = 1; }
+  total = total + 1; pass = pass + eq_num("tcp_local_port_ephemeral", port_ok, 1);
+  dhoro wb_cell: songkhya = tokio_oneshot_new();
+  dhoro packed_cell: songkhya = tokio_oneshot_new();
+  dhoro v_echo: songkhya = scenario("tcp_echo_sum", tokio_block_on(tcp_echo_client(listener, tokio_tcp_local_port(listener), wb_cell, packed_cell)));
+  total = total + 1; pass = pass + eq_num("tcp_echo_sum", v_echo, 42);
+  dhoro v_wb: songkhya = scenario("tcp_try_read_wouldblock", tokio_block_on(tokio_oneshot_recv(wb_cell)));
+  total = total + 1; pass = pass + eq_num("tcp_try_read_wouldblock", v_wb, -2);
+  total = total + 1; pass = pass + eq_num("tcp_server_eof_packed", tokio_block_on(tokio_oneshot_recv(packed_cell)), 420);
+  dhoro listener_close: songkhya = tokio_tcp_listener_close(listener);
+  // fs roundtrip + size/seek
+  dhoro v_fs: songkhya = scenario("fs_roundtrip_sum", tokio_block_on(fs_roundtrip()));
+  total = total + 1; pass = pass + eq_num("fs_roundtrip_sum", v_fs, 42);
+  dhoro fsf: songkhya = tokio_fs_create("tokio-step3-size.txt");
+  dhoro fs_w: songkhya = tokio_block_on(tokio_fs_write_byte(fsf, 65));
+  total = total + 1; pass = pass + eq_num("fs_file_size", tokio_fs_file_size(fsf), 1);
+  total = total + 1; pass = pass + eq_num("fs_seek_start", tokio_fs_seek(fsf, 0), 0);
+  total = total + 1; pass = pass + eq_num("fs_read_after_seek", tokio_block_on(tokio_fs_read_byte(fsf)), 65);
+  dhoro fs_c: songkhya = tokio_fs_close(fsf);
+  total = total + 1; pass = pass + eq_num("fs_remove", tokio_fs_remove("tokio-step3-size.txt"), 1);
+  total = total + 1; pass = pass + eq_num("fs_open_missing", tokio_fs_open("tokio-step3-missing.txt"), 0);
+  // Step 3 aliases
+  dhoro ub3: songkhya = tokio_mpsc_unbounded_notun();
+  dhoro ub3_s: songkhya = tokio_block_on(tokio_mpsc_unbounded_pathao(ub3, 9));
+  total = total + 1; pass = pass + eq_num("step3_banglish_alias", tokio_block_on(tokio_mpsc_unbounded_pao(ub3)), 9);
+  dhoro ub4: songkhya = টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন();
+  dhoro ub4_s: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(ub4, 8));
+  total = total + 1; pass = pass + eq_num("step3_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(ub4)), 8);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

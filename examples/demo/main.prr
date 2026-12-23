@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -56,6 +56,15 @@ ekshathe kaj mutex_demo(cell: songkhya) -> songkhya {
   dhoro b: songkhya = opekkha t2;
   ferot tokio_mutex_value(cell);
 }
+ekshathe kaj ub_consume(cell: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_mpsc_unbounded_recv(cell);
+    jodi v == -1 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
 kaj mul() -> songkhya {
   dhoro rt: Runtime = tokio_runtime_new_current_thread();
   dhoro spawn_v: songkhya = tokio_block_on_task(tokio_runtime_spawn(&rt, add_later(10)));
@@ -68,6 +77,14 @@ kaj mul() -> songkhya {
   dhoro mx: songkhya = tokio_mutex_new(40);
   dhoro mutex_v: songkhya = tokio_block_on(mutex_demo(mx));
   dhoro timeout_v: songkhya = tokio_block_on(tokio_timeout(5, tokio_sleep(50)));
+  dhoro ub: songkhya = tokio_mpsc_unbounded_new();
+  dhoro bodlano ub_i: songkhya = 1;
+  jotokkhon ub_i <= 5 {
+    dhoro ub_s: songkhya = tokio_mpsc_unbounded_try_send(ub, ub_i);
+    ub_i = ub_i + 1;
+  }
+  dhoro ub_drop: songkhya = tokio_mpsc_unbounded_sender_drop(ub);
+  dhoro ub_v: songkhya = tokio_block_on(ub_consume(ub));
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -78,6 +95,8 @@ kaj mul() -> songkhya {
   dhoro h: songkhya = songkhya_chhapao(mutex_v);
   dhoro i: songkhya = chhapao(" timeout=");
   dhoro j: songkhya = songkhya_chhapao(timeout_v);
-  dhoro k: songkhya = chhapao_line("");
+  dhoro k: songkhya = chhapao(" unbounded=");
+  dhoro l: songkhya = songkhya_chhapao(ub_v);
+  dhoro m: songkhya = chhapao_line("");
   ferot 0;
 }

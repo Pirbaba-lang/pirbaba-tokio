@@ -187,3 +187,42 @@ Workaround: none at library level; documented in
 docs/PARITY.md MISSING.
 Ask: fn-value/closure thread workers with capture checks,
 or a blocking-pool builtin taking a fn value.
+
+## Step 3
+
+### TK7 — std net/fs are blocking-only with private fds; no nonblock/readiness surface, no async buffer type
+
+Severity: medium (forces raw syscalls for any async io).
+
+Tokio `net::TcpListener/TcpStream` and `fs::File` are
+readiness-driven. Pirbaba 0.13.1 std `net.prr` says
+"Blocking sockets only", `TcpListener`/`TcpStream` fds
+are `priv`, and there is no `set_nonblocking`, `poll`,
+or readiness call in std (searched `std/net.prr`,
+`std/io.prr`, `std/fs.prr`); `fs.prr`/`file.prr` are
+whole-file blocking helpers. A library therefore cannot
+build async io on std handles:
+
+```pirbaba
+byabohar net;
+dhoro bodlano l: tcp_shrota = tcp_shrota_notun();
+// no way to get l's fd, set O_NONBLOCK, or poll it;
+// tcp_grohon(l, ...) blocks the whole executor.
+```
+
+Expected: std nonblocking mode + poll/readiness (or
+async net/fs in std), fd access for library layers.
+Actual: Step 3 implements own fds via raw Linux x86-64
+syscalls (socket/bind/listen/accept4/connect/poll/
+recv/send, open/read/write/lseek/fstat), poll-sleep
+readiness (TK2), byte-at-a-time io because async
+payloads are scalar-only and there is no buffer type an
+async fn can fill (TK1-adjacent), and `connect` is
+blocking-then-nonblock — a dead remote would stall the
+executor. Non-portable and unsafe, like TK5.
+Workaround: raw-syscall fd layer in `src/lib.prr`
+Step 3 section; loopback echo + fs roundtrip are
+oracle-checked in CI.
+Ask: std `set_nonblocking` + `poll` readiness (all
+three spellings), or async TcpListener/TcpStream/File
+in std; a byte-buffer type usable across await points.

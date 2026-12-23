@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0 — Step 3: io readiness + sync/time deepening (2026-12-23)
+
+- net: `TcpListener`/`TcpStream` byte io (loopback
+  bind/accept/connect, try_read would-block,
+  readable/writable poll, shutdown_write), oracle
+  echo-checked; fs: `File` create/open/read/write
+  byte, size, seek, remove, oracle roundtrip-checked.
+  Own raw-syscall fds — std net/fs blocking-only (TK7).
+- mpsc unbounded (growable ring), bounded
+  reserve/try_reserve/send_reserved, sender/receiver
+  counts (receiver_clone is a documented divergence:
+  Tokio mpsc has one Receiver).
+- broadcast subscribe/receiver-count, send returns
+  receiver count, lagged recv -2, closed recv -1;
+  watch `wait_for`/`mark_seen`; interval
+  MissedTickBehavior Burst (default)/Delay/Skip;
+  timeout elapsed-flag form.
+- Trimmed, not faked: UdpSocket/DNS/Unix, AsyncRead/
+  AsyncWrite buffers, abort-handle is_finished (TK1).
+- New Pirbaba problem TK7 logged for the creator chat.
+- Step 2 verdict was CI run 51271082608 green,
+  PASS 86/86, oracle 37 exact + 1 divergence.
+
 ## 0.2.0 — Step 2: time + sync widening (2026-12-23)
 
 - time: `interval` (first tick immediate, missed ticks
