@@ -1148,7 +1148,7 @@ fn main() {
             let size2 = f.metadata().unwrap().len() as i64;
             scenario(
                 "fs_open_options_append_offset",
-                sum * 100 + size2 * 10 + (append_size - 2) + 1 + 1 - 2,
+                sum * 100 + size2 * 10 + (append_size - 2) + 1 + 1,
             );
             drop(f);
             let _ = tokio::fs::remove_file("tokio-step7.txt").await;
@@ -1214,6 +1214,7 @@ fn main() {
                     let n = (&*inner.get_ref()).read(&mut buf)?;
                     Ok::<u8, std::io::Error>(if n == 1 { buf[0] } else { 0 })
                 })
+                .unwrap()
                 .unwrap();
             scenario("asyncfd_readiness", 100 + byte as i64);
         }

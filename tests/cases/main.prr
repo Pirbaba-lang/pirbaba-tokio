@@ -1376,7 +1376,7 @@ kaj mul() -> songkhya {
   dhoro fs7_sync_data: songkhya = tokio_block_on(tokio_fs_sync_data(fs7_g));
   dhoro fs7_set_len: songkhya = tokio_block_on(tokio_fs_set_len(fs7_g, 2));
   dhoro fs7_size2: songkhya = tokio_fs_file_size(fs7_g);
-  dhoro v_fs7: songkhya = scenario("fs_open_options_append_offset", tokio_io_buf_sum(fs7_buf) * 100 + fs7_size2 * 10 + (fs7_append_size - 2) + fs7_sync_all + fs7_sync_data - 2);
+  dhoro v_fs7: songkhya = scenario("fs_open_options_append_offset", tokio_io_buf_sum(fs7_buf) * 100 + fs7_size2 * 10 + (fs7_append_size - 2) + fs7_sync_all + fs7_sync_data);
   total = total + 1; pass = pass + eq_num("fs_open_options_append_offset", v_fs7, 3723);
   total = total + 1; pass = pass + eq_num("fs_set_len_size", fs7_size2, 2);
   dhoro fs7_wbuf: songkhya = tokio_io_buf_new(2);
