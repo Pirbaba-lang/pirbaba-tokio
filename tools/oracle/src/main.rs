@@ -1729,5 +1729,64 @@ fn main() {
             }
             scenario("stress_mutex", *mx.lock().await);
         }
+        // bulk_tcp_buf (64B echo via read_exact/write_all)
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 64];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&buf).await.unwrap();
+            });
+            let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let data: Vec<u8> = (1..=64u8).collect();
+            client.write_all(&data).await.unwrap();
+            let mut buf = [0u8; 64];
+            client.read_exact(&mut buf).await.unwrap();
+            server.await.unwrap();
+            scenario("bulk_tcp_buf", buf.iter().map(|b| *b as i64).sum());
+        }
+        // bulk_fs_buf (256B write_all + read_exact)
+        {
+            let path = "tokio-step10-bulk.bin";
+            let data: Vec<u8> = (0..=255u8).collect();
+            tokio::fs::write(path, &data).await.unwrap();
+            let read = tokio::fs::read(path).await.unwrap();
+            let _ = std::fs::remove_file(path);
+            scenario("bulk_fs_buf", read.iter().map(|b| *b as i64).sum());
+        }
+        // bulk_copy_chunk (fs -> duplex copy, 256B)
+        {
+            let path = "tokio-step10-copy.bin";
+            let data: Vec<u8> = (0..=255u8).collect();
+            tokio::fs::write(path, &data).await.unwrap();
+            let mut file = tokio::fs::File::open(path).await.unwrap();
+            let (mut a, mut b) = duplex(64);
+            let reader = tokio::spawn(async move {
+                let mut buf = [0u8; 256];
+                b.read_exact(&mut buf).await.unwrap();
+                buf.iter().map(|x| *x as i64).sum::<i64>()
+            });
+            let n = tokio::io::copy(&mut file, &mut a).await.unwrap();
+            let sum = reader.await.unwrap();
+            let _ = std::fs::remove_file(path);
+            scenario("bulk_copy_chunk", n as i64 * 100000 + sum);
+        }
+        // wait_handoff_mpsc (500 msgs, cap 8)
+        {
+            let (tx, mut rx) = mpsc::channel::<i64>(8);
+            let prod = tokio::spawn(async move {
+                for i in 1..=500i64 {
+                    tx.send(i).await.unwrap();
+                }
+            });
+            let mut sum = 0i64;
+            while let Some(v) = rx.recv().await {
+                sum += v;
+            }
+            prod.await.unwrap();
+            scenario("wait_handoff_mpsc", sum);
+        }
     });
 }

@@ -478,6 +478,36 @@ ekshathe kaj stress_consume(cell: songkhya) -> songkhya {
   }
   ferot sum;
 }
+ekshathe kaj bulk_tcp_server10(listener: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_accept(listener);
+  dhoro buf: songkhya = tokio_io_buf_new(64);
+  dhoro target: songkhya = tokio_io_buf_set_target(buf, 64);
+  dhoro got: songkhya = opekkha tokio_io_read_exact_buf(TOKIO_IO_TCP, stream, buf);
+  dhoro sent: songkhya = opekkha tokio_io_write_all_buf(TOKIO_IO_TCP, stream, buf);
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot got;
+}
+ekshathe kaj bulk_tcp_client10(port: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
+  dhoro buf: songkhya = tokio_io_buf_new(64);
+  dhoro bodlano j: songkhya = 1;
+  jotokkhon j <= 64 {
+    dhoro p: songkhya = tokio_io_buf_push_byte(buf, j);
+    j = j + 1;
+  }
+  dhoro sent: songkhya = opekkha tokio_io_write_all_buf(TOKIO_IO_TCP, stream, buf);
+  dhoro cleared: songkhya = tokio_io_buf_clear(buf);
+  dhoro target: songkhya = tokio_io_buf_set_target(buf, 64);
+  dhoro got: songkhya = opekkha tokio_io_read_exact_buf(TOKIO_IO_TCP, stream, buf);
+  dhoro c: songkhya = tokio_tcp_stream_close(stream);
+  ferot tokio_io_buf_sum(buf);
+}
+ekshathe kaj bulk_duplex_reader10(ep: songkhya) -> songkhya {
+  dhoro buf: songkhya = tokio_io_buf_new(256);
+  dhoro target: songkhya = tokio_io_buf_set_target(buf, 256);
+  dhoro got: songkhya = opekkha tokio_io_read_exact_buf(TOKIO_IO_DUPLEX, ep, buf);
+  ferot tokio_io_buf_sum(buf);
+}
 ekshathe kaj stress_mutex_scenario(cell: songkhya, n: songkhya) -> songkhya {
   dhoro bodlano i: songkhya = 0;
   jotokkhon i < n {
@@ -2096,6 +2126,44 @@ kaj mul() -> songkhya {
   dhoro alias_udp9b_c: songkhya = tokio_udp_close(alias_udp9b);
   total = total + 1; pass = pass + eq_num("step9_bangla_alias_dir_all", টোকিও_এফএস_ডির_সব_বানাও("tokio-step9-alias2/a"), 1);
   total = total + 1; pass = pass + eq_num("step9_bangla_alias_dir_all_rm", টোকিও_এফএস_ডির_সব_মুছো("tokio-step9-alias2"), 1);
+
+  // ---- Step 10: bulk io + adaptive wait ----
+  dhoro listener10: songkhya = tokio_tcp_bind(0);
+  dhoro server10: KajDol<songkhya> = tokio_spawn(bulk_tcp_server10(listener10));
+  dhoro v_bulk_tcp10: songkhya = scenario("bulk_tcp_buf", tokio_block_on(bulk_tcp_client10(tokio_tcp_local_port(listener10))));
+  total = total + 1; pass = pass + eq_num("bulk_tcp_buf", v_bulk_tcp10, 2080);
+  total = total + 1; pass = pass + eq_num("bulk_tcp_buf_server_n", tokio_block_on_task(server10), 64);
+  dhoro listener10_c: songkhya = tokio_tcp_listener_close(listener10);
+  dhoro fbuf10: songkhya = tokio_fs_create("tokio-step10-bulk.bin");
+  dhoro wbuf10: songkhya = tokio_io_buf_new(256);
+  dhoro bodlano wi10: songkhya = 0;
+  jotokkhon wi10 < 256 {
+    dhoro wp10: songkhya = tokio_io_buf_push_byte(wbuf10, wi10);
+    wi10 = wi10 + 1;
+  }
+  total = total + 1; pass = pass + eq_num("bulk_fs_write_n", tokio_block_on(tokio_io_write_all_buf(TOKIO_IO_FS, fbuf10, wbuf10)), 256);
+  dhoro fbuf10_c: songkhya = tokio_fs_close(fbuf10);
+  dhoro fbuf10_g: songkhya = tokio_fs_open("tokio-step10-bulk.bin");
+  dhoro rbuf10: songkhya = tokio_io_buf_new(256);
+  dhoro rtarget10: songkhya = tokio_io_buf_set_target(rbuf10, 256);
+  total = total + 1; pass = pass + eq_num("bulk_fs_read_n", tokio_block_on(tokio_io_read_exact_buf(TOKIO_IO_FS, fbuf10_g, rbuf10)), 256);
+  dhoro v_bulk_fs10: songkhya = scenario("bulk_fs_buf", tokio_io_buf_sum(rbuf10));
+  total = total + 1; pass = pass + eq_num("bulk_fs_buf", v_bulk_fs10, 32640);
+  dhoro fbuf10_gc: songkhya = tokio_fs_close(fbuf10_g);
+  dhoro fbuf10_h: songkhya = tokio_fs_open("tokio-step10-bulk.bin");
+  dhoro dup10: songkhya = tokio_duplex_new(64);
+  dhoro reader10: KajDol<songkhya> = tokio_spawn(bulk_duplex_reader10(tokio_duplex_b(dup10)));
+  dhoro copy10_n: songkhya = tokio_block_on(tokio_io_copy(TOKIO_IO_FS, fbuf10_h, TOKIO_IO_DUPLEX, tokio_duplex_a(dup10)));
+  dhoro copy10_sum: songkhya = tokio_block_on_task(reader10);
+  dhoro fbuf10_hc: songkhya = tokio_fs_close(fbuf10_h);
+  dhoro fbuf10_rm: songkhya = tokio_fs_remove_file("tokio-step10-bulk.bin");
+  dhoro v_copy10: songkhya = scenario("bulk_copy_chunk", copy10_n * 100000 + copy10_sum);
+  total = total + 1; pass = pass + eq_num("bulk_copy_chunk", v_copy10, 25632640);
+  dhoro handoff10: songkhya = tokio_mpsc_new(8);
+  dhoro handoff10_prod: KajDol<songkhya> = tokio_spawn(stress_produce(handoff10, 500));
+  dhoro v_handoff10: songkhya = scenario("wait_handoff_mpsc", tokio_block_on(stress_consume(handoff10)));
+  total = total + 1; pass = pass + eq_num("wait_handoff_mpsc", v_handoff10, 125250);
+  dhoro handoff10_v: songkhya = tokio_block_on_task(handoff10_prod);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);
