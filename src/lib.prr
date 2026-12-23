@@ -958,6 +958,7 @@ kaj tokio_mpsc_unbounded_try_send(cell: songkhya, v: songkhya) -> songkhya {
   ferot 1;
 }
 ekshathe kaj tokio_mpsc_unbounded_send(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro z: songkhya = opekkha chharo();
   ferot tokio_mpsc_unbounded_try_send(cell, v);
 }
 kaj tokio_mpsc_unbounded_try_recv(cell: songkhya) -> songkhya {
@@ -1131,6 +1132,7 @@ ekshathe kaj tokio_tcp_accept(cell: songkhya) -> songkhya {
 // Blocking connect, then nonblock (TK7): localhost-fast,
 // but a dead remote would stall the executor.
 ekshathe kaj tokio_tcp_connect(a: songkhya, b: songkhya, c: songkhya, d: songkhya, port: songkhya) -> songkhya {
+  dhoro zy: songkhya = opekkha chharo();
   dhoro fd: songkhya = tk_sys6(41, 2, 1, 0, 0, 0, 0);
   jodi fd < 0 { ferot 0; }
   dhoro addr: songkhya = tk_sockaddr(port, a, b, c, d);
@@ -1244,6 +1246,7 @@ kaj tokio_fs_seek(cell: songkhya, offset: songkhya) -> songkhya {
   ferot tk_sys6(8, tk_w(cell, 0), offset, 0, 0, 0, 0);
 }
 ekshathe kaj tokio_fs_write_byte(cell: songkhya, byte: songkhya) -> songkhya {
+  dhoro zy: songkhya = opekkha chharo();
   dhoro buf: songkhya = tk_buf(1);
   onirapod { dhoro z: songkhya = lekho8(buf, 0, byte % 256); }
   dhoro n: songkhya = tk_sys6(1, tk_w(cell, 0), buf, 1, 0, 0, 0);
@@ -1251,6 +1254,7 @@ ekshathe kaj tokio_fs_write_byte(cell: songkhya, byte: songkhya) -> songkhya {
   ferot 1;
 }
 ekshathe kaj tokio_fs_read_byte(cell: songkhya) -> songkhya {
+  dhoro zy: songkhya = opekkha chharo();
   dhoro buf: songkhya = tk_buf(1);
   dhoro n: songkhya = tk_sys6(0, tk_w(cell, 0), buf, 1, 0, 0, 0);
   jodi n <= 0 { ferot -1; }

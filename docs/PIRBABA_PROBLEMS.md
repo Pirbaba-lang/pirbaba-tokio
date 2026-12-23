@@ -226,3 +226,29 @@ oracle-checked in CI.
 Ask: std `set_nonblocking` + `poll` readiness (all
 three spellings), or async TcpListener/TcpStream/File
 in std; a byte-buffer type usable across await points.
+
+### TK8 — async fn with no await is rejected
+
+Severity: low.
+
+Tokio/Rust `async fn` with no `.await` is legal (an
+immediately-ready future). Pirbaba 0.13.1 rejects it
+with the generic closure/async error, no hint that the
+missing await is the cause. Minimal repro:
+
+```pirbaba
+ekshathe kaj send_now(cell: songkhya, v: songkhya) -> songkhya {
+  ferot tokio_mpsc_unbounded_try_send(cell, v);
+}
+```
+
+Expected: compiles; or a diagnostic naming the cause.
+Actual: `closure/async error: bad capture, await
+outside async fn, or unsupported closure/async form`
+(Step 3 first CI run 51272044238, four such fns:
+unbounded send, tcp connect, fs read/write byte).
+Workaround: `dhoro z: songkhya = opekkha chharo();`
+(yield) at the top of each — observable only as an
+extra cooperative yield.
+Ask: accept await-free async fns, or name the cause in
+the diagnostic.
