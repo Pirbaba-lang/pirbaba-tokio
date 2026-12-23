@@ -36,8 +36,8 @@ check() {
 }
 
 check "in-binary cases" 0 "PASS " tests/cases/tokio-cases
-check "demo" 0 "demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15" examples/demo/demo
-check "consumer" 0 "consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42" examples/consumer/consumer
+check "demo" 0 "demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360" examples/demo/demo
+check "consumer" 0 "consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42" examples/consumer/consumer
 
 echo "run_tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,10 +1,10 @@
-# Parity vs tokio 1.55.0 — Step 3 (0.3.0)
+# Parity vs tokio 1.55.0 — Step 4 (0.4.0)
 
 Honest matrix. Counts are API-area rows below, not
 upstream items: upstream `tokio/src` is 384 `.rs` files,
 ~112k lines (runtime/sync/time/task/io/net/fs/process/
-signal). Steps 1-3 cover runtime/task/time/sync core
-plus a byte-io net/fs slice. **NOT parity, NOT 1.0 /
+signal). Steps 1-4 cover runtime/task/time/sync core
+plus byte-io net/fs/duplex slices. **NOT parity, NOT 1.0 /
 NOT_READY.**
 
 Legend: HAVE = behaviour present and CI-checked against
@@ -15,8 +15,10 @@ Step 1 verdict: CI run 51270319119 green on 53ed015,
 cases PASS 53/53, oracle 23 exact + 1 divergence.
 Step 2 verdict: CI run 51271082608 green on 9dcd9a4,
 cases PASS 86/86, oracle 37 exact + 1 divergence.
+Step 3 verdict: CI run 51273656291 green on dea36b5,
+cases PASS 126/126, oracle 49 exact + 1 divergence.
 
-## HAVE (15)
+## HAVE (16)
 
 | Area | Notes |
 |---|---|
@@ -35,8 +37,9 @@ cases PASS 86/86, oracle 37 exact + 1 divergence.
 | LocalSet spawn/run_until | current-thread (only semantics available) |
 | timeout elapsed flag | `tokio_timeout_with_elapsed` distinguishes elapsed from a future returning -1 (oracle-checked) |
 | watch wait_for | waits for a target value, closed yields -1 (oracle-checked) |
+| cancellation while waiting | abort a mutex/semaphore/mpsc-recv/notify waiter: no lost wakeup/permit leak (oracle-checked); notify/barrier also expose explicit register+cancel (barrier cancel is a divergence — Tokio Barrier::wait is not cancel-safe) |
 
-## PARTIAL (18)
+## PARTIAL (21)
 
 | Area | Divergence |
 |---|---|
@@ -49,14 +52,17 @@ cases PASS 86/86, oracle 37 exact + 1 divergence.
 | mpsc unbounded | i64 only; growable ring, sender-count close; no WeakSender |
 | watch | i64 only; seen-version user-held; no Sender/Receiver types, no `borrow_and_update` marking |
 | broadcast | i64 only; cursor user-held; send returns receiver count, subscribe/drop counted, lagged recv = -2, closed recv = -1; no Receiver type |
-| Notify | permit/FIFO notify_one/notify_waiters present; poll-sleep (1 ms) waiting (TK2), no `Notified` future type |
+| Notify | permit/FIFO notify_one/notify_waiters, register+cancel ticket (cancelled tickets skipped, fairness kept); poll-sleep (1 ms) waiting (TK2), no `Notified` future type |
 | Mutex | i64 value only; explicit unlock, no RAII guard (TK3); fairness not guaranteed |
 | RwLock | i64 only; explicit unlocks; fairness/writer-preference not guaranteed |
 | Semaphore | acquire/try/release/close; no permits RAII, no acquire_many |
 | OnceCell | i64 only; get_or_init takes value, not closure; no `get_mut`/take |
 | metrics | counted spawn/block_on/abort only; uncounted spawn invisible; no per-worker metrics |
 | net TcpListener/TcpStream | loopback bind/accept/connect, byte read/write, try_read would-block, readable/writable poll, shutdown_write (oracle echo-checked); byte-at-a-time, connect blocking-then-nonblock, raw syscalls (TK7); no peer addr, no split halves |
-| fs File | create/open/read/write byte, size, seek, remove (oracle roundtrip-checked); byte-at-a-time, no dir ops/metadata types, raw syscalls (TK7) |
+| net UdpSocket | loopback bind/send_to/recv_from/connect/send/recv byte datagrams, try_recv would-block, peer recorded, readable/writable poll (oracle echo-checked); buffer send/recv are try_ sync only (TK8), raw syscalls (TK7); no broadcast/multicast/TTL options |
+| io duplex + copy | bounded in-memory duplex pair (shutdown EOF, close drops read side), io::copy over tcp/fs/duplex byte layer (oracle-checked); byte-at-a-time, no AsyncRead/AsyncWrite traits, no copy_bidirectional |
+| io BufReader/BufWriter | buffered byte read/write + flush over tcp/fs/duplex (oracle-checked); writer flushes when buffer fills (Tokio: on next write), byte-at-a-time |
+| fs File + dir/metadata | create/open/read/write byte, size, seek, remove, create_dir/remove_dir, read_dir (count/name bytes/contains), metadata size/mode/is_dir/is_file (oracle-checked); byte-at-a-time, entry names not lekha values (TK10), read_dir single getdents call cap 256 entries, raw syscalls (TK7) |
 | task values + waiting | scalar (i64) only everywhere (TK1); poll-sleep (1 ms), no parking/waker (TK2) |
 
 ## MISSING (8 areas, non-exhaustive)
@@ -68,18 +74,18 @@ cases PASS 86/86, oracle 37 exact + 1 divergence.
   `Duration` types
 - sync: `SetOnce` as distinct type, generic payloads,
   `OwnedMutexGuard` etc., WeakSender
-- io: `AsyncRead`/`AsyncWrite` buffer traits, `io::copy`,
-  duplex, `BufReader`/`BufWriter`, stdin/stdout/stderr
-- net: `UdpSocket`, Unix sockets, DNS lookup, IPv6
+- io: `AsyncRead`/`AsyncWrite` buffer traits,
+  `copy_bidirectional`, stdin/stdout/stderr
+- net: Unix sockets, DNS lookup, IPv6
 - process: `Command`, child stdin/stdout
 - signal: ctrl-c, unix signals
 - runtime `Handle`, `EnterGuard`, blocking pool;
   macros `#[tokio::main]`/`select!`/`join!`/`pin!`;
   tracing / `tokio-util` / `tokio-stream` / test utilities
 
-## Step 4 candidates
+## Step 5 candidates
 
-UdpSocket + io duplex/copy over the Step 3 fd layer;
-fs dir listing + metadata; sync fairness/cancellation-
-while-waiting hardening; JoinSet/spawn_blocking only if
-TK1/TK6 move upstream.
+process::Command + signal ctrl-c over the fd layer;
+io stdin/stdout/stderr + copy_bidirectional; net Unix
+sockets / DNS; sync acquire_many + owned guards shape;
+JoinSet/spawn_blocking only if TK1/TK6 move upstream.

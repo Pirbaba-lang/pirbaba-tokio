@@ -229,6 +229,98 @@ ekshathe kaj fs_roundtrip() -> songkhya {
   dhoro r: songkhya = tokio_fs_remove("tokio-step3-test.txt");
   ferot a + b;
 }
+ekshathe kaj udp_echo_server(sock: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_udp_recv_from_byte(sock);
+  dhoro peer: songkhya = tokio_udp_last_peer_ip(sock) * 65536 + tokio_udp_last_peer_port(sock);
+  dhoro w: songkhya = opekkha tokio_udp_send_to_byte(sock, peer, v + 12);
+  ferot v;
+}
+ekshathe kaj udp_echo_client(sock: songkhya, server_port: songkhya, cell: songkhya) -> songkhya {
+  dhoro addr: songkhya = tokio_udp_addr_packed(127, 0, 0, 1, server_port);
+  dhoro w: songkhya = opekkha tokio_udp_send_to_byte(sock, addr, 30);
+  dhoro v: songkhya = opekkha tokio_udp_recv_from_byte(sock);
+  dhoro sent: songkhya = tokio_mpsc_try_send(cell, tokio_udp_last_peer_port(sock));
+  ferot v;
+}
+ekshathe kaj udp_connected_server(sock: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_udp_recv_from_byte(sock);
+  dhoro peer: songkhya = tokio_udp_last_peer_ip(sock) * 65536 + tokio_udp_last_peer_port(sock);
+  dhoro c: songkhya = opekkha tokio_udp_connect_packed(sock, peer);
+  dhoro w: songkhya = opekkha tokio_udp_send_byte(sock, v + 22);
+  ferot c;
+}
+ekshathe kaj duplex_copy_scenario(pair1: songkhya, pair2: songkhya) -> songkhya {
+  dhoro a: songkhya = tokio_duplex_a(pair1);
+  dhoro b: songkhya = tokio_duplex_b(pair1);
+  dhoro c: songkhya = tokio_duplex_a(pair2);
+  dhoro d: songkhya = tokio_duplex_b(pair2);
+  dhoro copy_task: KajDol<songkhya> = tokio_spawn(tokio_io_copy_duplex(b, c));
+  dhoro w1: songkhya = opekkha tokio_duplex_write_byte(a, 10);
+  dhoro w2: songkhya = opekkha tokio_duplex_write_byte(a, 20);
+  dhoro w3: songkhya = opekkha tokio_duplex_write_byte(a, 30);
+  dhoro sh: songkhya = tokio_duplex_shutdown_write(a);
+  dhoro count: songkhya = opekkha copy_task;
+  dhoro sh2: songkhya = tokio_duplex_shutdown_write(c);
+  dhoro r1: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro r2: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro r3: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro eof: songkhya = opekkha tokio_duplex_read_byte(d);
+  ferot count * 100 + r1 + r2 + r3;
+}
+ekshathe kaj bufio_scenario(pair: songkhya) -> songkhya {
+  dhoro a: songkhya = tokio_duplex_a(pair);
+  dhoro b: songkhya = tokio_duplex_b(pair);
+  dhoro bw: songkhya = tokio_bufwriter_new(TOKIO_IO_DUPLEX, a, 2);
+  dhoro w1: songkhya = opekkha tokio_bufwriter_write_byte(bw, 10);
+  dhoro w2: songkhya = opekkha tokio_bufwriter_write_byte(bw, 20);
+  dhoro w3: songkhya = opekkha tokio_bufwriter_write_byte(bw, 30);
+  dhoro f: songkhya = opekkha tokio_bufwriter_flush(bw);
+  dhoro sh: songkhya = tokio_duplex_shutdown_write(a);
+  dhoro br: songkhya = tokio_bufreader_new(TOKIO_IO_DUPLEX, b, 2);
+  dhoro r1: songkhya = opekkha tokio_bufreader_read_byte(br);
+  dhoro r2: songkhya = opekkha tokio_bufreader_read_byte(br);
+  dhoro r3: songkhya = opekkha tokio_bufreader_read_byte(br);
+  dhoro eof: songkhya = opekkha tokio_bufreader_read_byte(br);
+  ferot (r1 + r2 + r3) * 10 + (eof + 1);
+}
+ekshathe kaj cancel_mutex_scenario(cell: songkhya) -> songkhya {
+  dhoro held: songkhya = tokio_mutex_try_lock(cell);
+  dhoro waiter: KajDol<songkhya> = tokio_spawn(mutex_inc(cell));
+  dhoro z: songkhya = opekkha tokio_sleep(15);
+  dhoro aborted: songkhya = tokio_abort(waiter);
+  dhoro u: songkhya = tokio_mutex_unlock(cell, 42);
+  dhoro z2: songkhya = opekkha tokio_sleep(15);
+  dhoro again: songkhya = tokio_mutex_try_lock(cell);
+  dhoro v: songkhya = tokio_mutex_value(cell);
+  dhoro u2: songkhya = tokio_mutex_unlock(cell, v);
+  ferot aborted * 100 + again * 10 + v - 42;
+}
+ekshathe kaj cancel_semaphore_scenario(cell: songkhya) -> songkhya {
+  dhoro first: songkhya = opekkha tokio_semaphore_acquire(cell);
+  dhoro waiter: KajDol<songkhya> = tokio_spawn(tokio_semaphore_acquire(cell));
+  dhoro z: songkhya = opekkha tokio_sleep(15);
+  dhoro aborted: songkhya = tokio_abort(waiter);
+  dhoro rel: songkhya = tokio_semaphore_release(cell, 1);
+  dhoro z2: songkhya = opekkha tokio_sleep(15);
+  dhoro second: songkhya = opekkha tokio_semaphore_acquire(cell);
+  ferot second * 10 + tokio_semaphore_available(cell);
+}
+ekshathe kaj cancel_mpsc_scenario(cell: songkhya) -> songkhya {
+  dhoro waiter: KajDol<songkhya> = tokio_spawn(tokio_mpsc_recv(cell));
+  dhoro z: songkhya = opekkha tokio_sleep(15);
+  dhoro aborted: songkhya = tokio_abort(waiter);
+  dhoro sent: songkhya = tokio_mpsc_try_send(cell, 7);
+  ferot opekkha tokio_mpsc_recv(cell);
+}
+ekshathe kaj cancel_notify_scenario(cell: songkhya) -> songkhya {
+  dhoro t1: KajDol<songkhya> = tokio_spawn(notify_waiter(cell, 10));
+  dhoro t2: KajDol<songkhya> = tokio_spawn(notify_waiter(cell, 20));
+  dhoro w: songkhya = opekkha wait_notify_waiters(cell, 2);
+  dhoro aborted: songkhya = tokio_abort(t1);
+  dhoro z: songkhya = opekkha tokio_sleep(15);
+  dhoro n: songkhya = tokio_notify_one(cell);
+  ferot opekkha tokio_timeout(100, t2);
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -587,6 +679,135 @@ kaj mul() -> songkhya {
   dhoro ub4: songkhya = টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন();
   dhoro ub4_s: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(ub4, 8));
   total = total + 1; pass = pass + eq_num("step3_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(ub4)), 8);
+
+  // ---- Step 4 ----
+  // udp echo via send_to/recv_from, peer recorded
+  dhoro udp_server: songkhya = tokio_udp_bind(0);
+  dhoro udp_client: songkhya = tokio_udp_bind(0);
+  dhoro bodlano udp_port_ok: songkhya = 0;
+  jodi tokio_udp_local_port(udp_server) > 0 { udp_port_ok = 1; }
+  total = total + 1; pass = pass + eq_num("udp_local_port_ephemeral", udp_port_ok, 1);
+  dhoro v_udp_wb: songkhya = scenario("udp_try_recv_wouldblock", tokio_udp_try_recv_byte(udp_client));
+  total = total + 1; pass = pass + eq_num("udp_try_recv_wouldblock", v_udp_wb, -2);
+  dhoro udp_server_task: KajDol<songkhya> = tokio_spawn(udp_echo_server(udp_server));
+  dhoro udp_cell: songkhya = tokio_mpsc_new(4);
+  dhoro v_udp: songkhya = scenario("udp_echo_sum", tokio_block_on(udp_echo_client(udp_client, tokio_udp_local_port(udp_server), udp_cell)));
+  total = total + 1; pass = pass + eq_num("udp_echo_sum", v_udp, 42);
+  total = total + 1; pass = pass + eq_num("udp_server_saw_byte", tokio_block_on_task(udp_server_task), 30);
+  total = total + 1; pass = pass + eq_num("udp_peer_port_recorded", tokio_block_on(tokio_mpsc_recv(udp_cell)), tokio_udp_local_port(udp_server));
+  total = total + 1; pass = pass + eq_num("udp_last_recv_len", tokio_udp_last_recv_len(udp_client), 1);
+  // udp connected send/recv
+  dhoro udp2_server: songkhya = tokio_udp_bind(0);
+  dhoro udp2_client: songkhya = tokio_udp_bind(0);
+  dhoro udp2_task: KajDol<songkhya> = tokio_spawn(udp_connected_server(udp2_server));
+  dhoro udp2_conn: songkhya = tokio_block_on(tokio_udp_connect(udp2_client, 127, 0, 0, 1, tokio_udp_local_port(udp2_server)));
+  total = total + 1; pass = pass + eq_num("udp_connect_ok", udp2_conn, 1);
+  dhoro udp2_sent: songkhya = tokio_block_on(tokio_udp_send_byte(udp2_client, 20));
+  dhoro v_udp2: songkhya = scenario("udp_connected_sum", tokio_block_on(tokio_udp_recv_byte(udp2_client)));
+  total = total + 1; pass = pass + eq_num("udp_connected_sum", v_udp2, 42);
+  total = total + 1; pass = pass + eq_num("udp_server_connect_ok", tokio_block_on_task(udp2_task), 1);
+  dhoro udp_c1: songkhya = tokio_udp_close(udp_server);
+  dhoro udp_c2: songkhya = tokio_udp_close(udp_client);
+  dhoro udp_c3: songkhya = tokio_udp_close(udp2_server);
+  dhoro udp_c4: songkhya = tokio_udp_close(udp2_client);
+  // duplex pair + io copy duplex->duplex
+  dhoro dup_pair1: songkhya = tokio_duplex_new(2);
+  dhoro dup_pair2: songkhya = tokio_duplex_new(8);
+  dhoro v_dup: songkhya = scenario("duplex_copy_sum", tokio_block_on(duplex_copy_scenario(dup_pair1, dup_pair2)));
+  total = total + 1; pass = pass + eq_num("duplex_copy_sum", v_dup, 360);
+  // duplex bounded try_write full / try_read would-block
+  dhoro dup3: songkhya = tokio_duplex_new(1);
+  dhoro dup3_a: songkhya = tokio_duplex_a(dup3);
+  dhoro dup3_b: songkhya = tokio_duplex_b(dup3);
+  total = total + 1; pass = pass + eq_num("duplex_try_read_wouldblock", tokio_duplex_try_read_byte(dup3_b), -2);
+  total = total + 1; pass = pass + eq_num("duplex_try_write_1", tokio_duplex_try_write_byte(dup3_a, 9), 1);
+  total = total + 1; pass = pass + eq_num("duplex_try_write_full", tokio_duplex_try_write_byte(dup3_a, 9), -2);
+  total = total + 1; pass = pass + eq_num("duplex_readable_len", tokio_duplex_readable_len(dup3_b), 1);
+  dhoro dup3_sh: songkhya = tokio_duplex_shutdown_write(dup3_a);
+  total = total + 1; pass = pass + eq_num("duplex_read_before_eof", tokio_block_on(tokio_duplex_read_byte(dup3_b)), 9);
+  total = total + 1; pass = pass + eq_num("duplex_eof_after_shutdown", tokio_block_on(tokio_duplex_read_byte(dup3_b)), -1);
+  total = total + 1; pass = pass + eq_num("duplex_write_after_shutdown", tokio_duplex_try_write_byte(dup3_a, 9), -1);
+  // io copy fs -> duplex
+  dhoro copy_f: songkhya = tokio_fs_create("tokio-step4-copy.txt");
+  dhoro copy_w1: songkhya = tokio_block_on(tokio_fs_write_byte(copy_f, 20));
+  dhoro copy_w2: songkhya = tokio_block_on(tokio_fs_write_byte(copy_f, 22));
+  dhoro copy_c0: songkhya = tokio_fs_close(copy_f);
+  dhoro copy_g: songkhya = tokio_fs_open("tokio-step4-copy.txt");
+  dhoro dup4: songkhya = tokio_duplex_new(8);
+  dhoro dup4_a: songkhya = tokio_duplex_a(dup4);
+  dhoro dup4_b: songkhya = tokio_duplex_b(dup4);
+  dhoro copy_count: songkhya = tokio_block_on(tokio_io_copy(TOKIO_IO_FS, copy_g, TOKIO_IO_DUPLEX, dup4_a));
+  dhoro dup4_sh: songkhya = tokio_duplex_shutdown_write(dup4_a);
+  dhoro copy_r1: songkhya = tokio_block_on(tokio_duplex_read_byte(dup4_b));
+  dhoro copy_r2: songkhya = tokio_block_on(tokio_duplex_read_byte(dup4_b));
+  dhoro v_copy: songkhya = scenario("io_copy_fs_duplex", copy_count * 100 + copy_r1 + copy_r2);
+  total = total + 1; pass = pass + eq_num("io_copy_fs_duplex", v_copy, 242);
+  dhoro copy_c1: songkhya = tokio_fs_close(copy_g);
+  dhoro copy_rm: songkhya = tokio_fs_remove("tokio-step4-copy.txt");
+  // BufWriter/BufReader over duplex
+  dhoro dup5: songkhya = tokio_duplex_new(8);
+  dhoro v_bufio: songkhya = scenario("bufio_duplex_sum", tokio_block_on(bufio_scenario(dup5)));
+  total = total + 1; pass = pass + eq_num("bufio_duplex_sum", v_bufio, 600);
+  // fs dir listing + metadata
+  dhoro dir_rm0: songkhya = tokio_fs_remove_dir("tokio-step4-dir");
+  dhoro dir_mk: songkhya = tokio_fs_create_dir("tokio-step4-dir");
+  total = total + 1; pass = pass + eq_num("fs_create_dir", dir_mk, 1);
+  dhoro dir_f: songkhya = tokio_fs_create("tokio-step4-dir/a.txt");
+  dhoro dir_w1: songkhya = tokio_block_on(tokio_fs_write_byte(dir_f, 20));
+  dhoro dir_w2: songkhya = tokio_block_on(tokio_fs_write_byte(dir_f, 22));
+  dhoro dir_fc: songkhya = tokio_fs_close(dir_f);
+  dhoro dir_cell: songkhya = tokio_fs_read_dir("tokio-step4-dir");
+  dhoro dir_meta: songkhya = tokio_fs_metadata("tokio-step4-dir");
+  dhoro file_meta: songkhya = tokio_fs_metadata("tokio-step4-dir/a.txt");
+  dhoro v_dir: songkhya = scenario("fs_dir_metadata", tokio_fs_dir_count(dir_cell) * 10000 + tokio_fs_dir_contains(dir_cell, "a.txt") * 1000 + tokio_fs_metadata_is_dir(dir_meta) * 100 + tokio_fs_metadata_is_file(file_meta) * 10 + tokio_fs_metadata_size(file_meta));
+  total = total + 1; pass = pass + eq_num("fs_dir_metadata", v_dir, 11112);
+  total = total + 1; pass = pass + eq_num("fs_dir_contains_missing", tokio_fs_dir_contains(dir_cell, "b.txt"), 0);
+  total = total + 1; pass = pass + eq_num("fs_dir_entry_len", tokio_fs_dir_entry_len(dir_cell, 0), 5);
+  total = total + 1; pass = pass + eq_num("fs_dir_entry_first_byte", tokio_fs_dir_entry_name_byte(dir_cell, 0, 0), 97);
+  total = total + 1; pass = pass + eq_num("fs_is_dir_path", tokio_fs_is_dir("tokio-step4-dir"), 1);
+  total = total + 1; pass = pass + eq_num("fs_is_file_path", tokio_fs_is_file("tokio-step4-dir/a.txt"), 1);
+  total = total + 1; pass = pass + eq_num("fs_metadata_missing", tokio_fs_metadata("tokio-step4-missing"), 0);
+  total = total + 1; pass = pass + eq_num("fs_read_dir_missing", tokio_fs_read_dir("tokio-step4-missing"), 0);
+  dhoro dir_rmf: songkhya = tokio_fs_remove("tokio-step4-dir/a.txt");
+  total = total + 1; pass = pass + eq_num("fs_remove_dir", tokio_fs_remove_dir("tokio-step4-dir"), 1);
+  // cancellation while waiting: mutex/semaphore/mpsc/notify
+  dhoro cmx: songkhya = tokio_mutex_new(40);
+  dhoro v_cmx: songkhya = scenario("cancel_mutex", tokio_block_on(cancel_mutex_scenario(cmx)));
+  total = total + 1; pass = pass + eq_num("cancel_mutex", v_cmx, 110);
+  dhoro csem: songkhya = tokio_semaphore_new(1);
+  dhoro v_csem: songkhya = scenario("cancel_semaphore", tokio_block_on(cancel_semaphore_scenario(csem)));
+  total = total + 1; pass = pass + eq_num("cancel_semaphore", v_csem, 10);
+  dhoro cmp: songkhya = tokio_mpsc_new(4);
+  dhoro v_cmp: songkhya = scenario("cancel_mpsc_recv", tokio_block_on(cancel_mpsc_scenario(cmp)));
+  total = total + 1; pass = pass + eq_num("cancel_mpsc_recv", v_cmp, 7);
+  dhoro cnt: songkhya = tokio_notify_new();
+  dhoro v_cnt: songkhya = scenario("cancel_notify", tokio_block_on(cancel_notify_scenario(cnt)));
+  total = total + 1; pass = pass + eq_num("cancel_notify", v_cnt, 20);
+  total = total + 1; pass = pass + eq_num("cancel_notify_waiters_drained", tokio_notify_waiters(cnt), 0);
+  // explicit notify cancel: FIFO skips the dead ticket
+  dhoro cnt2: songkhya = tokio_notify_new();
+  dhoro cnt2_t0: songkhya = tokio_notify_register(cnt2);
+  dhoro cnt2_t1: songkhya = tokio_notify_register(cnt2);
+  total = total + 1; pass = pass + eq_num("notify_cancel_ticket", tokio_notify_cancel(cnt2, cnt2_t0), 1);
+  total = total + 1; pass = pass + eq_num("notify_cancel_twice", tokio_notify_cancel(cnt2, cnt2_t0), 0);
+  dhoro cnt2_n: songkhya = tokio_notify_one(cnt2);
+  total = total + 1; pass = pass + eq_num("notify_wait_ticket_after_cancel", tokio_block_on(tokio_notify_wait_ticket(cnt2, cnt2_t1)), 1);
+  total = total + 1; pass = pass + eq_num("notify_wait_cancelled_ticket", tokio_block_on(tokio_notify_wait_ticket(cnt2, cnt2_t0)), 0);
+  // explicit barrier cancel: arrival deregistered, then
+  // a fresh generation of 3 completes with one leader
+  dhoro cbar: songkhya = tokio_barrier_new(3);
+  dhoro cbar_packed: songkhya = tokio_barrier_register(cbar);
+  total = total + 1; pass = pass + eq_num("barrier_arrived_1", tokio_barrier_arrived(cbar), 1);
+  total = total + 1; pass = pass + eq_num("barrier_cancel", tokio_barrier_cancel(cbar, cbar_packed / 2), 1);
+  total = total + 1; pass = pass + eq_num("barrier_arrived_after_cancel", tokio_barrier_arrived(cbar), 0);
+  total = total + 1; pass = pass + eq_num("barrier_cancel_sum", tokio_block_on(barrier_scenario(cbar)), 61);
+  // Step 4 aliases
+  dhoro dup6: songkhya = tokio_duplex_notun(4);
+  dhoro dup6_w: songkhya = tokio_block_on(tokio_duplex_lekho(tokio_duplex_a(dup6), 6));
+  total = total + 1; pass = pass + eq_num("step4_banglish_alias", tokio_block_on(tokio_duplex_poro(tokio_duplex_b(dup6))), 6);
+  dhoro dup7: songkhya = টোকিও_ডুপ্লেক্স_নতুন(4);
+  dhoro dup7_w: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_ডুপ্লেক্স_লেখো(tokio_duplex_a(dup7), 7));
+  total = total + 1; pass = pass + eq_num("step4_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_ডুপ্লেক্স_পড়ো(tokio_duplex_b(dup7))), 7);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

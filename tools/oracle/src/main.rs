@@ -8,8 +8,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Barrier, Mutex, Notify, OnceCell, RwLock, Semaphore};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, BufReader, BufWriter};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::{interval, sleep, sleep_until, timeout, timeout_at, Instant, MissedTickBehavior};
 
 fn scenario(name: &str, v: i64) {
@@ -439,5 +439,206 @@ fn main() {
             "fs_roundtrip_sum",
             data.iter().map(|b| *b as i64).sum::<i64>(),
         );
+        // ---- Step 4 ----
+        // udp_try_recv_wouldblock / udp_echo_sum
+        let udp_server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let udp_client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut one = [0u8; 1];
+        let wouldblock = match udp_client.try_recv(&mut one) {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -2,
+            _ => 0,
+        };
+        scenario("udp_try_recv_wouldblock", wouldblock);
+        let server_addr = udp_server.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut buf = [0u8; 1];
+            let (n, peer) = udp_server.recv_from(&mut buf).await.unwrap();
+            assert_eq!(n, 1);
+            udp_server.send_to(&[buf[0] + 12], peer).await.unwrap();
+            buf[0]
+        });
+        udp_client.send_to(&[30], server_addr).await.unwrap();
+        let mut reply = [0u8; 1];
+        udp_client.recv_from(&mut reply).await.unwrap();
+        scenario("udp_echo_sum", reply[0] as i64);
+        server.await.unwrap();
+        // udp_connected_sum
+        let udp2_server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let udp2_client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let server2_addr = udp2_server.local_addr().unwrap();
+        let server2 = tokio::spawn(async move {
+            let mut buf = [0u8; 1];
+            let (_, peer) = udp2_server.recv_from(&mut buf).await.unwrap();
+            udp2_server.connect(peer).await.unwrap();
+            udp2_server.send(&[buf[0] + 22]).await.unwrap();
+        });
+        udp2_client.connect(server2_addr).await.unwrap();
+        udp2_client.send(&[20]).await.unwrap();
+        let mut reply2 = [0u8; 1];
+        udp2_client.recv(&mut reply2).await.unwrap();
+        scenario("udp_connected_sum", reply2[0] as i64);
+        server2.await.unwrap();
+        // duplex_copy_sum: copy duplex->duplex, 3 bytes
+        let (mut a, mut b) = duplex(2);
+        let (mut c, mut d) = duplex(8);
+        let copy_task = tokio::spawn(async move {
+            tokio::io::copy(&mut b, &mut c).await.unwrap()
+        });
+        a.write_all(&[10, 20, 30]).await.unwrap();
+        a.shutdown().await.unwrap();
+        let count = copy_task.await.unwrap() as i64;
+        let mut three = [0u8; 3];
+        d.read_exact(&mut three).await.unwrap();
+        scenario(
+            "duplex_copy_sum",
+            count * 100 + three.iter().map(|x| *x as i64).sum::<i64>(),
+        );
+        // io_copy_fs_duplex
+        tokio::fs::write("tokio-step4-copy.txt", [20u8, 22])
+            .await
+            .unwrap();
+        let mut file = tokio::fs::File::open("tokio-step4-copy.txt")
+            .await
+            .unwrap();
+        let (mut a, mut b) = duplex(8);
+        let count = tokio::io::copy(&mut file, &mut a).await.unwrap() as i64;
+        drop(a);
+        let mut two = [0u8; 2];
+        b.read_exact(&mut two).await.unwrap();
+        scenario(
+            "io_copy_fs_duplex",
+            count * 100 + two.iter().map(|x| *x as i64).sum::<i64>(),
+        );
+        tokio::fs::remove_file("tokio-step4-copy.txt")
+            .await
+            .unwrap();
+        // bufio_duplex_sum
+        let (a, b) = duplex(8);
+        let mut bw = BufWriter::with_capacity(2, a);
+        bw.write_all(&[10, 20, 30]).await.unwrap();
+        bw.flush().await.unwrap();
+        let mut a = bw.into_inner();
+        a.shutdown().await.unwrap();
+        let mut br = BufReader::with_capacity(2, b);
+        let mut three = [0u8; 3];
+        br.read_exact(&mut three).await.unwrap();
+        let mut extra = [0u8; 1];
+        let eof = br.read(&mut extra).await.unwrap() as i64;
+        scenario(
+            "bufio_duplex_sum",
+            three.iter().map(|x| *x as i64).sum::<i64>() * 10 + eof,
+        );
+        // fs_dir_metadata
+        let _ = tokio::fs::remove_dir_all("tokio-step4-dir").await;
+        tokio::fs::create_dir("tokio-step4-dir").await.unwrap();
+        tokio::fs::write("tokio-step4-dir/a.txt", [20u8, 22])
+            .await
+            .unwrap();
+        let mut entries = tokio::fs::read_dir("tokio-step4-dir").await.unwrap();
+        let mut count = 0i64;
+        let mut contains = 0i64;
+        while let Some(entry) = entries.next_entry().await.unwrap() {
+            count += 1;
+            if entry.file_name() == "a.txt" {
+                contains = 1;
+            }
+        }
+        let dir_meta = tokio::fs::metadata("tokio-step4-dir").await.unwrap();
+        let file_meta = tokio::fs::metadata("tokio-step4-dir/a.txt")
+            .await
+            .unwrap();
+        scenario(
+            "fs_dir_metadata",
+            count * 10000
+                + contains * 1000
+                + dir_meta.is_dir() as i64 * 100
+                + file_meta.is_file() as i64 * 10
+                + file_meta.len() as i64,
+        );
+        tokio::fs::remove_dir_all("tokio-step4-dir").await.unwrap();
+        // cancel_mutex: abort a lock waiter, lock still works
+        let mutex = Arc::new(Mutex::new(40i64));
+        let guard = mutex.lock().await;
+        let m2 = mutex.clone();
+        let waiter = tokio::spawn(async move {
+            let mut g = m2.lock().await;
+            *g += 1;
+        });
+        sleep(Duration::from_millis(15)).await;
+        waiter.abort();
+        let aborted = if waiter.await.unwrap_err().is_cancelled() {
+            1
+        } else {
+            0
+        };
+        drop(guard);
+        sleep(Duration::from_millis(15)).await;
+        let (again, value) = match mutex.try_lock() {
+            Ok(mut g) => {
+                *g = 42;
+                (1, *g)
+            }
+            Err(_) => (0, 0),
+        };
+        scenario("cancel_mutex", aborted * 100 + again * 10 + value - 42);
+        // cancel_semaphore: abort an acquire waiter
+        let sem = Arc::new(Semaphore::new(1));
+        let permit = sem.acquire().await.unwrap();
+        let sem2 = sem.clone();
+        let waiter = tokio::spawn(async move {
+            let _p = sem2.acquire().await.unwrap();
+        });
+        sleep(Duration::from_millis(15)).await;
+        waiter.abort();
+        let _ = waiter.await;
+        drop(permit);
+        sleep(Duration::from_millis(15)).await;
+        let second = sem.acquire().await.unwrap();
+        scenario(
+            "cancel_semaphore",
+            10 + sem.available_permits() as i64,
+        );
+        drop(second);
+        // cancel_mpsc_recv: abort a recv waiter, value kept
+        let (tx, mut rx) = mpsc::channel::<i64>(4);
+        let waiter = tokio::spawn(async move {
+            let _ = rx.recv().await;
+            rx
+        });
+        sleep(Duration::from_millis(15)).await;
+        waiter.abort();
+        let _ = waiter.await;
+        // Receiver was owned by the aborted task in real
+        // Tokio; the comparable scenario uses a fresh pair
+        // where the send lands after a cancelled recv poll
+        // via timeout (cancel-safe recv).
+        let (tx, mut rx) = mpsc::channel::<i64>(4);
+        let _ = timeout(Duration::from_millis(15), rx.recv()).await;
+        tx.send(7).await.unwrap();
+        scenario("cancel_mpsc_recv", rx.recv().await.unwrap());
+        drop(tx);
+        // cancel_notify: abort first waiter, notify_one
+        // wakes the second (no lost wakeup)
+        let notify = Arc::new(Notify::new());
+        let n1 = notify.clone();
+        let t1 = tokio::spawn(async move {
+            n1.notified().await;
+            10
+        });
+        let n2 = notify.clone();
+        let t2 = tokio::spawn(async move {
+            n2.notified().await;
+            20
+        });
+        sleep(Duration::from_millis(15)).await;
+        t1.abort();
+        let _ = t1.await;
+        sleep(Duration::from_millis(15)).await;
+        notify.notify_one();
+        let v = timeout(Duration::from_millis(100), t2)
+            .await
+            .unwrap()
+            .unwrap();
+        scenario("cancel_notify", v);
     });
 }

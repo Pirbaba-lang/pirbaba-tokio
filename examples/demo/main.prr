@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -65,6 +65,29 @@ ekshathe kaj ub_consume(cell: songkhya) -> songkhya {
   }
   ferot sum;
 }
+ekshathe kaj udp_echo_server(sock: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_udp_recv_from_byte(sock);
+  dhoro peer: songkhya = tokio_udp_last_peer_ip(sock) * 65536 + tokio_udp_last_peer_port(sock);
+  dhoro w: songkhya = opekkha tokio_udp_send_to_byte(sock, peer, v + 12);
+  ferot v;
+}
+ekshathe kaj duplex_copy_demo(pair1: songkhya, pair2: songkhya) -> songkhya {
+  dhoro a: songkhya = tokio_duplex_a(pair1);
+  dhoro b: songkhya = tokio_duplex_b(pair1);
+  dhoro c: songkhya = tokio_duplex_a(pair2);
+  dhoro d: songkhya = tokio_duplex_b(pair2);
+  dhoro copy_task: KajDol<songkhya> = tokio_spawn(tokio_io_copy_duplex(b, c));
+  dhoro w1: songkhya = opekkha tokio_duplex_write_byte(a, 10);
+  dhoro w2: songkhya = opekkha tokio_duplex_write_byte(a, 20);
+  dhoro w3: songkhya = opekkha tokio_duplex_write_byte(a, 30);
+  dhoro sh: songkhya = tokio_duplex_shutdown_write(a);
+  dhoro count: songkhya = opekkha copy_task;
+  dhoro sh2: songkhya = tokio_duplex_shutdown_write(c);
+  dhoro r1: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro r2: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro r3: songkhya = opekkha tokio_duplex_read_byte(d);
+  ferot count * 100 + r1 + r2 + r3;
+}
 kaj mul() -> songkhya {
   dhoro rt: Runtime = tokio_runtime_new_current_thread();
   dhoro spawn_v: songkhya = tokio_block_on_task(tokio_runtime_spawn(&rt, add_later(10)));
@@ -85,6 +108,14 @@ kaj mul() -> songkhya {
   }
   dhoro ub_drop: songkhya = tokio_mpsc_unbounded_sender_drop(ub);
   dhoro ub_v: songkhya = tokio_block_on(ub_consume(ub));
+  dhoro udp_server: songkhya = tokio_udp_bind(0);
+  dhoro udp_client: songkhya = tokio_udp_bind(0);
+  dhoro udp_task: KajDol<songkhya> = tokio_spawn(udp_echo_server(udp_server));
+  dhoro udp_addr: songkhya = tokio_udp_addr_packed(127, 0, 0, 1, tokio_udp_local_port(udp_server));
+  dhoro udp_sent: songkhya = tokio_block_on(tokio_udp_send_to_byte(udp_client, udp_addr, 30));
+  dhoro udp_v: songkhya = tokio_block_on(tokio_udp_recv_from_byte(udp_client));
+  dhoro udp_srv: songkhya = tokio_block_on_task(udp_task);
+  dhoro copy_v: songkhya = tokio_block_on(duplex_copy_demo(tokio_duplex_new(2), tokio_duplex_new(8)));
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -97,6 +128,10 @@ kaj mul() -> songkhya {
   dhoro j: songkhya = songkhya_chhapao(timeout_v);
   dhoro k: songkhya = chhapao(" unbounded=");
   dhoro l: songkhya = songkhya_chhapao(ub_v);
-  dhoro m: songkhya = chhapao_line("");
+  dhoro m: songkhya = chhapao(" udp=");
+  dhoro n: songkhya = songkhya_chhapao(udp_v);
+  dhoro o: songkhya = chhapao(" copy=");
+  dhoro p: songkhya = songkhya_chhapao(copy_v);
+  dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

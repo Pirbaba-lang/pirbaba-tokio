@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.0 — Step 4: UDP + duplex/copy/bufio + fs dir/metadata + cancellation hardening (2026-12-23)
+
+- net: `UdpSocket` byte datagrams (bind/send_to/
+  recv_from/connect/send/recv, try_recv would-block,
+  peer recorded, readable/writable poll), oracle
+  echo-checked; buffer send/recv are try_ sync only
+  (async form exceeds the TK8 param cap).
+- io: bounded duplex pair (shutdown EOF, close drops
+  read side), `io::copy` over tcp/fs/duplex byte
+  layer, `BufReader`/`BufWriter` + flush,
+  oracle-checked.
+- fs: create_dir/remove_dir, read_dir (count, entry
+  name bytes/len/type, contains), metadata
+  size/mode/is_dir/is_file, oracle-checked; entry
+  names are byte access, not lekha values (TK10).
+- sync cancellation hardening: aborting a
+  mutex/semaphore/mpsc-recv/notify waiter loses no
+  wakeup/permit (oracle-checked); Notify/Barrier
+  register+cancel tickets with cancelled-ticket FIFO
+  skip and a drop guard across the wait (TK9).
+- Trimmed, not faked: AsyncRead/AsyncWrite traits,
+  copy_bidirectional, UDP options, mutex/semaphore
+  fairness guarantee (TK2).
+- New Pirbaba problems TK9-TK10 logged for the
+  creator chat.
+- Step 3 verdict was CI run 51273656291 green,
+  PASS 126/126, oracle 49 exact + 1 divergence.
+
 ## 0.3.0 — Step 3: io readiness + sync/time deepening (2026-12-23)
 
 - net: `TcpListener`/`TcpStream` byte io (loopback

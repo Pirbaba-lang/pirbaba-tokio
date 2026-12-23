@@ -291,3 +291,80 @@ Workaround: async cores take <= 3 params (pack args),
 wider forms are sync wrappers returning the future.
 Bangla async aliases restored (67 async fns in the
 module build fine — no count cap at that size).
+
+### TK9 — async cancellation cleanup undocumented (drop of async locals on abort)
+
+Severity: medium.
+
+Tokio cancel semantics need a wait registration to
+deregister when its future is dropped/aborted (Notify
+queue place, Barrier arrival). Pirbaba 0.13.1
+LANGUAGE.md §8a says a cancelled task "is never polled
+again" and its remaining body never runs, but says
+nothing about whether droppable struct locals held
+across an await in the cancelled async fn are dropped.
+Without that guarantee a library cannot implement
+cancel-safe registration waits. Minimal repro shape
+(Step 4, `src/lib.prr` TkWaitGuard + scenario
+`cancel_notify` in `tests/cases/main.prr`):
+
+```pirbaba
+kathamo Guard { cell: songkhya, ticket: songkhya }
+bastobayon FeleDao jonno Guard {
+  kaj fele_dao(&bodlano ami) -> songkhya {
+    dhoro r: songkhya = deregister(ami.cell, ami.ticket);
+    ferot 0;
+  }
+}
+ekshathe kaj notified(cell: songkhya) -> songkhya {
+  dhoro ticket: songkhya = register(cell);
+  dhoro bodlano guard: Guard = Guard { cell: cell, ticket: ticket };
+  dhoro r: songkhya = opekkha wait_ticket(cell, ticket);
+  guard.ticket = -1;
+  ferot r;
+}
+// spawn two notified() waiters, abort the first,
+// notify_one: does the second wake (guard drop ran),
+// or is the wakeup lost on the dead ticket?
+```
+
+Expected: documented guarantee either way — drops of
+async locals run on cancel/select-loser abandonment
+(like Rust future drop), or an explicit cancellation
+hook. Actual: undocumented in 0.13.1; Step 4 ships the
+guard plus explicit `tokio_notify_cancel` /
+`tokio_barrier_cancel` register+cancel APIs as the
+workaround that does not depend on the guarantee, and
+the `cancel_notify` oracle scenario measures the abort
+path in CI.
+Ask: document (and guarantee) drop-on-cancel for
+async locals, or provide a cancellation cleanup hook.
+
+### TK10 — no lean byte-buffer to lekha construction (dir entry names)
+
+Severity: low.
+
+`fs::read_dir` entry names and datagram/buffer payloads
+arrive as raw bytes. Building a `lekha`/`nijlekha`
+value from a byte buffer requires importing std string
+(`bait_jog` push-by-byte on `nijlekha`), which a lean
+library cannot do without spending the CL36 method
+budget on the whole string module; there is no small
+`lekha_from_bytes(ptr, len)`-style constructor in the
+always-available surface. Minimal repro shape:
+
+```pirbaba
+byabohar alloc; // lean imports only (CL36)
+// getdents64 gives name bytes at buf+19, length n;
+// no way to hand the caller a lekha name value.
+```
+
+Expected: a byte-buffer to string constructor usable
+with lean imports (all three spellings), or dir-entry
+names in std fs without importing all of fs/string.
+Actual: Step 4 exposes entry names as byte access
+(`tokio_fs_dir_entry_name_byte` / `_len` / `_type`)
+plus `tokio_fs_dir_contains(cell, "a.txt")`, and
+buffer io as raw buffer addresses.
+Workaround: byte access + contains, as above.
+Ask: lean `lekha`/`nijlekha` from-bytes constructor.
