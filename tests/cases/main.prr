@@ -2488,9 +2488,9 @@ kaj mul() -> songkhya {
   dhoro v_watch12: songkhya = scenario("fs_watch", tokio_block_on(watch_collect12(watch12)));
   total = total + 1; pass = pass + eq_num("fs_watch", v_watch12, 11);
   total = total + 1; pass = pass + eq_num("fs_watch_name_first_byte", tokio_fs_watch_last_name_byte(watch12, 0), 102);
-  dhoro bodlano watch_events12_ok: songkhya = 0;
-  jodi tokio_fs_watch_events_read(watch12) >= 2 { watch_events12_ok = 1; }
-  total = total + 1; pass = pass + eq_num("fs_watch_events_read", watch_events12_ok, 1);
+  dhoro bodlano watch_ev12_ok: songkhya = 0;
+  jodi tokio_fs_watch_events_read(watch12) >= 2 { watch_ev12_ok = 1; }
+  total = total + 1; pass = pass + eq_num("fs_watch_events_read", watch_ev12_ok, 1);
   total = total + 1; pass = pass + eq_num("fs_watch_remove", tokio_fs_watch_remove(watch12, watch_wd12), 1);
   dhoro watch12_c: songkhya = tokio_fs_watch_close(watch12);
   dhoro watch_rm12b: songkhya = tokio_fs_remove_dir_all("tokio-step12-watch");
