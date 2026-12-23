@@ -675,6 +675,147 @@ ekshathe kaj child_stdout_number(child: songkhya) -> songkhya {
   }
   ferot n;
 }
+
+// Step 12 cases in own fn: mul() local/frame budget
+// is exhausted (syntax error at a late dhoro in CI
+// 51302326679) — same pattern as helper scenarios.
+kaj step12_cases() -> songkhya {
+  dhoro bodlano pass: songkhya = 0;
+  dhoro bodlano total: songkhya = 0;
+
+// ---- Step 12: macros shape, task_local, coop,
+// peek/ready, fs inotify watch ----
+dhoro sel_biased12: songkhya = tokio_block_on(tokio_select2_biased(tokio_ready(10), tokio_ready(20)));
+total = total + 1; pass = pass + eq_num("select2_biased_ready", sel_biased12, 10);
+dhoro sel3_biased12: songkhya = tokio_block_on(tokio_select3_biased(tokio_ready(30), tokio_ready(40), tokio_ready(50)));
+total = total + 1; pass = pass + eq_num("select3_biased_ready", sel3_biased12, 30);
+dhoro sel4_12: songkhya = tokio_block_on(tokio_select4(tokio_sleep(50), tokio_sleep(5), tokio_sleep(40), tokio_sleep(30)));
+total = total + 1; pass = pass + eq_num("select4_fastest_sleep", sel4_12, 5);
+dhoro v_sel_biased12: songkhya = scenario("select_biased", sel_biased12 * 100 + sel3_biased12);
+total = total + 1; pass = pass + eq_num("select_biased", v_sel_biased12, 1030);
+dhoro sel_cell12: songkhya = tokio_select_new();
+total = total + 1; pass = pass + eq_num("select_cell_not_done", tokio_select_is_done(sel_cell12), 0);
+total = total + 1; pass = pass + eq_num("select_cell_winner_none", tokio_select_winner(sel_cell12), -1);
+dhoro sel_b0: KajDol<songkhya> = tokio_spawn(select_branch12(sel_cell12, 30, 11));
+dhoro sel_b1: KajDol<songkhya> = tokio_spawn(select_branch12(sel_cell12, 5, 1022));
+dhoro sel_winner12: songkhya = tokio_block_on(tokio_select_wait(sel_cell12));
+total = total + 1; pass = pass + eq_num("select_cell_winner", sel_winner12, 1);
+total = total + 1; pass = pass + eq_num("select_cell_value", tokio_select_value(sel_cell12), 22);
+dhoro sel_b0_v: songkhya = tokio_block_on_task(sel_b0);
+dhoro sel_b1_v: songkhya = tokio_block_on_task(sel_b1);
+total = total + 1; pass = pass + eq_num("select_cell_loser_no_win", sel_b0_v, 0);
+total = total + 1; pass = pass + eq_num("select_cell_completions", tokio_select_completions(sel_cell12), 2);
+dhoro v_sel_cell12: songkhya = scenario("select_cell", sel_winner12 * 100 + tokio_select_value(sel_cell12));
+total = total + 1; pass = pass + eq_num("select_cell", v_sel_cell12, 122);
+dhoro join_cell12: songkhya = tokio_join3_new();
+total = total + 1; pass = pass + eq_num("join_cell_count", tokio_join_count(join_cell12), 3);
+total = total + 1; pass = pass + eq_num("join_cell_not_done", tokio_join_is_done(join_cell12), 0);
+dhoro join_b0: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 20, 3));
+dhoro join_b1: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 5, 1004));
+dhoro join_b2: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 10, 2005));
+dhoro join_done12: songkhya = tokio_block_on(tokio_join_wait(join_cell12));
+total = total + 1; pass = pass + eq_num("join_cell_done_count", join_done12, 3);
+total = total + 1; pass = pass + eq_num("join_cell_is_done", tokio_join_is_done(join_cell12), 1);
+total = total + 1; pass = pass + eq_num("join_cell_value0", tokio_join_value(join_cell12, 0), 3);
+total = total + 1; pass = pass + eq_num("join_cell_value1", tokio_join_value(join_cell12, 1), 4);
+total = total + 1; pass = pass + eq_num("join_cell_value2", tokio_join_value(join_cell12, 2), 5);
+total = total + 1; pass = pass + eq_num("join_cell_dup_complete", tokio_join_complete(join_cell12, 0, 99), 0);
+total = total + 1; pass = pass + eq_num("join_cell_bad_idx", tokio_join_complete(join_cell12, 7, 1), 0);
+dhoro join_b0_v: songkhya = tokio_block_on_task(join_b0);
+dhoro join_b1_v: songkhya = tokio_block_on_task(join_b1);
+dhoro join_b2_v: songkhya = tokio_block_on_task(join_b2);
+dhoro v_join12: songkhya = scenario("join_cell", tokio_join_value(join_cell12, 0) * 100 + tokio_join_value(join_cell12, 1) * 10 + tokio_join_value(join_cell12, 2));
+total = total + 1; pass = pass + eq_num("join_cell", v_join12, 345);
+dhoro tl12: songkhya = tokio_task_local_new();
+total = total + 1; pass = pass + eq_num("task_local_unset", tokio_task_local_is_set(tl12), 0);
+total = total + 1; pass = pass + eq_num("task_local_try_unset", tokio_task_local_try_get(tl12), -1);
+dhoro v_tl12: songkhya = scenario("task_local_scope", tokio_block_on(task_local_scenario12(tl12)));
+total = total + 1; pass = pass + eq_num("task_local_scope", v_tl12, 7971);
+total = total + 1; pass = pass + eq_num("task_local_depth_after", tokio_task_local_depth(tl12), 0);
+total = total + 1; pass = pass + eq_num("task_local_scope_end_empty", tokio_task_local_scope_end(tl12), 0);
+dhoro tl12b: songkhya = tokio_task_local_with(41);
+total = total + 1; pass = pass + eq_num("task_local_with_get", tokio_task_local_get(tl12b), 41);
+total = total + 1; pass = pass + eq_num("task_local_set_old", tokio_task_local_set(tl12b, 42), 41);
+total = total + 1; pass = pass + eq_num("task_local_set_get", tokio_task_local_get(tl12b), 42);
+total = total + 1; pass = pass + eq_num("task_local_clear_old", tokio_task_local_clear(tl12b), 42);
+total = total + 1; pass = pass + eq_num("task_local_cleared", tokio_task_local_is_set(tl12b), 0);
+dhoro coop12: songkhya = tokio_coop_new(5);
+total = total + 1; pass = pass + eq_num("coop_budget", tokio_coop_budget(coop12), 5);
+total = total + 1; pass = pass + eq_num("coop_remaining_start", tokio_coop_remaining(coop12), 5);
+dhoro coop_a12: songkhya = tokio_coop_consume(coop12, 3);
+total = total + 1; pass = pass + eq_num("coop_consume_ok", coop_a12, 1);
+total = total + 1; pass = pass + eq_num("coop_remaining_after3", tokio_coop_remaining(coop12), 2);
+dhoro coop_b12: songkhya = tokio_coop_consume(coop12, 3);
+total = total + 1; pass = pass + eq_num("coop_consume_exhausted", coop_b12, 0);
+total = total + 1; pass = pass + eq_num("coop_remaining_zero", tokio_coop_remaining(coop12), 0);
+total = total + 1; pass = pass + eq_num("coop_has_budget_no", tokio_coop_has_budget(coop12), 0);
+dhoro coop_r12: songkhya = tokio_coop_restore(coop12);
+total = total + 1; pass = pass + eq_num("coop_restore_amount", coop_r12, 5);
+total = total + 1; pass = pass + eq_num("coop_remaining_restored", tokio_coop_remaining(coop12), 5);
+total = total + 1; pass = pass + eq_num("coop_consumed_total", tokio_coop_consumed(coop12), 5);
+total = total + 1; pass = pass + eq_num("coop_default_budget", tokio_coop_budget(tokio_coop_default()), 128);
+dhoro v_coop12: songkhya = scenario("coop_budget", coop_a12 * 1000 + coop_b12 * 100 + coop_r12 * 10 + tokio_coop_remaining(coop12));
+total = total + 1; pass = pass + eq_num("coop_budget", v_coop12, 1155);
+dhoro listener12: songkhya = tokio_tcp_bind(0);
+dhoro peek_srv12: KajDol<songkhya> = tokio_spawn(peek_server12(listener12));
+dhoro v_peek12: songkhya = scenario("tcp_peek_ready", tokio_block_on(peek_client12(tokio_tcp_local_port(listener12))));
+total = total + 1; pass = pass + eq_num("tcp_peek_ready", v_peek12, 6521311);
+dhoro peek_srv12_v: songkhya = tokio_block_on_task(peek_srv12);
+dhoro listener12_c: songkhya = tokio_tcp_listener_close(listener12);
+dhoro watch_rm12: songkhya = tokio_fs_remove_dir_all("tokio-step12-watch");
+dhoro watch_dir12: songkhya = tokio_fs_create_dir_all("tokio-step12-watch");
+total = total + 1; pass = pass + eq_num("fs_watch_dir", watch_dir12, 1);
+dhoro watch12: songkhya = tokio_fs_watch_new();
+dhoro bodlano watch12_ok: songkhya = 0;
+jodi watch12 != 0 { watch12_ok = 1; }
+total = total + 1; pass = pass + eq_num("fs_watch_new_ok", watch12_ok, 1);
+dhoro watch_wd12: songkhya = tokio_fs_watch_add(watch12, "tokio-step12-watch", TOKIO_WATCH_CREATE + TOKIO_WATCH_CLOSE_WRITE);
+dhoro bodlano watch_wd12_ok: songkhya = 0;
+jodi watch_wd12 > 0 { watch_wd12_ok = 1; }
+total = total + 1; pass = pass + eq_num("fs_watch_add_wd", watch_wd12_ok, 1);
+total = total + 1; pass = pass + eq_num("fs_watch_try_empty", tokio_fs_watch_try_read_event(watch12), -2);
+dhoro watch_f12: songkhya = tokio_fs_create("tokio-step12-watch/f.txt");
+dhoro watch_fw12: songkhya = tokio_block_on(tokio_fs_write_byte(watch_f12, 120));
+dhoro watch_fc12: songkhya = tokio_fs_close(watch_f12);
+dhoro v_watch12: songkhya = scenario("fs_watch", tokio_block_on(watch_collect12(watch12)));
+total = total + 1; pass = pass + eq_num("fs_watch", v_watch12, 11);
+total = total + 1; pass = pass + eq_num("fs_watch_name_first_byte", tokio_fs_watch_last_name_byte(watch12, 0), 102);
+dhoro bodlano watch_ev12_ok: songkhya = 0;
+jodi tokio_fs_watch_events_read(watch12) >= 2 { watch_ev12_ok = 1; }
+total = total + 1; pass = pass + eq_num("fs_watch_events_read", watch_ev12_ok, 1);
+total = total + 1; pass = pass + eq_num("fs_watch_remove", tokio_fs_watch_remove(watch12, watch_wd12), 1);
+dhoro watch12_c: songkhya = tokio_fs_watch_close(watch12);
+dhoro watch_rm12b: songkhya = tokio_fs_remove_dir_all("tokio-step12-watch");
+// Step 12 aliases
+dhoro alias_join12: songkhya = tokio_join_notun(2);
+total = total + 1; pass = pass + eq_num("step12_banglish_alias_join", tokio_join_shesh(alias_join12, 0, 1) + tokio_join_shesh(alias_join12, 1, 2), 2);
+total = total + 1; pass = pass + eq_num("step12_banglish_alias_join_wait", tokio_block_on(tokio_join_opekkha(alias_join12)), 2);
+dhoro alias_tl12: songkhya = tokio_task_local_notun();
+dhoro alias_tl12_set: songkhya = tokio_task_local_bosao(alias_tl12, 3);
+total = total + 1; pass = pass + eq_num("step12_banglish_alias_task_local", tokio_task_local_pao(alias_tl12), 3);
+dhoro alias_coop12: songkhya = tokio_coop_notun(2);
+total = total + 1; pass = pass + eq_num("step12_banglish_alias_coop", tokio_coop_khoroch(alias_coop12, 2) * 10 + tokio_coop_ferot_dao(alias_coop12), 12);
+dhoro alias_join12b: songkhya = টোকিও_জয়েন_নতুন(1);
+total = total + 1; pass = pass + eq_num("step12_bangla_alias_join", টোকিও_জয়েন_শেষ(alias_join12b, 0, 9), 1);
+total = total + 1; pass = pass + eq_num("step12_bangla_alias_join_wait", tokio_block_on(টোকিও_জয়েন_অপেক্ষা(alias_join12b)), 1);
+dhoro alias_tl12b: songkhya = টোকিও_টাস্ক_লোকাল_নতুন();
+dhoro alias_tl12b_set: songkhya = টোকিও_টাস্ক_লোকাল_বসাও(alias_tl12b, 4);
+total = total + 1; pass = pass + eq_num("step12_bangla_alias_task_local", টোকিও_টাস্ক_লোকাল_পাও(alias_tl12b), 4);
+dhoro alias_coop12b: songkhya = টোকিও_কুপ_নতুন(1);
+total = total + 1; pass = pass + eq_num("step12_bangla_alias_coop", টোকিও_কুপ_খরচ(alias_coop12b, 1) * 10 + টোকিও_কুপ_ফেরত_দাও(alias_coop12b), 11);
+dhoro alias_watch12: songkhya = tokio_fs_nojor_notun();
+dhoro bodlano alias_watch12_ok: songkhya = 0;
+jodi alias_watch12 != 0 { alias_watch12_ok = 1; }
+total = total + 1; pass = pass + eq_num("step12_banglish_alias_watch", alias_watch12_ok, 1);
+dhoro alias_watch12_c: songkhya = tokio_fs_watch_close(alias_watch12);
+dhoro alias_watch12b: songkhya = টোকিও_এফএস_নজর_নতুন();
+dhoro bodlano alias_watch12b_ok: songkhya = 0;
+jodi alias_watch12b != 0 { alias_watch12b_ok = 1; }
+total = total + 1; pass = pass + eq_num("step12_bangla_alias_watch", alias_watch12b_ok, 1);
+dhoro alias_watch12b_c: songkhya = tokio_fs_watch_close(alias_watch12b);
+  ferot pass * 10000 + total;
+}
+
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -2391,136 +2532,9 @@ kaj mul() -> songkhya {
   total = total + 1; pass = pass + eq_num("step11_bangla_alias_split", tokio_split_is_read_half(টোকিও_ইউডিপি_আলাদা_পাও(alias_pair11b)) + tokio_split_is_write_half(টোকিও_ইউডিপি_আলাদা_পাঠাও(alias_pair11b)), 2);
   dhoro alias_udp11b_c: songkhya = tokio_udp_close(alias_udp11b);
 
-  // ---- Step 12: macros shape, task_local, coop,
-  // peek/ready, fs inotify watch ----
-  dhoro sel_biased12: songkhya = tokio_block_on(tokio_select2_biased(tokio_ready(10), tokio_ready(20)));
-  total = total + 1; pass = pass + eq_num("select2_biased_ready", sel_biased12, 10);
-  dhoro sel3_biased12: songkhya = tokio_block_on(tokio_select3_biased(tokio_ready(30), tokio_ready(40), tokio_ready(50)));
-  total = total + 1; pass = pass + eq_num("select3_biased_ready", sel3_biased12, 30);
-  dhoro sel4_12: songkhya = tokio_block_on(tokio_select4(tokio_sleep(50), tokio_sleep(5), tokio_sleep(40), tokio_sleep(30)));
-  total = total + 1; pass = pass + eq_num("select4_fastest_sleep", sel4_12, 5);
-  dhoro v_sel_biased12: songkhya = scenario("select_biased", sel_biased12 * 100 + sel3_biased12);
-  total = total + 1; pass = pass + eq_num("select_biased", v_sel_biased12, 1030);
-  dhoro sel_cell12: songkhya = tokio_select_new();
-  total = total + 1; pass = pass + eq_num("select_cell_not_done", tokio_select_is_done(sel_cell12), 0);
-  total = total + 1; pass = pass + eq_num("select_cell_winner_none", tokio_select_winner(sel_cell12), -1);
-  dhoro sel_b0: KajDol<songkhya> = tokio_spawn(select_branch12(sel_cell12, 30, 11));
-  dhoro sel_b1: KajDol<songkhya> = tokio_spawn(select_branch12(sel_cell12, 5, 1022));
-  dhoro sel_winner12: songkhya = tokio_block_on(tokio_select_wait(sel_cell12));
-  total = total + 1; pass = pass + eq_num("select_cell_winner", sel_winner12, 1);
-  total = total + 1; pass = pass + eq_num("select_cell_value", tokio_select_value(sel_cell12), 22);
-  dhoro sel_b0_v: songkhya = tokio_block_on_task(sel_b0);
-  dhoro sel_b1_v: songkhya = tokio_block_on_task(sel_b1);
-  total = total + 1; pass = pass + eq_num("select_cell_loser_no_win", sel_b0_v, 0);
-  total = total + 1; pass = pass + eq_num("select_cell_completions", tokio_select_completions(sel_cell12), 2);
-  dhoro v_sel_cell12: songkhya = scenario("select_cell", sel_winner12 * 100 + tokio_select_value(sel_cell12));
-  total = total + 1; pass = pass + eq_num("select_cell", v_sel_cell12, 122);
-  dhoro join_cell12: songkhya = tokio_join3_new();
-  total = total + 1; pass = pass + eq_num("join_cell_count", tokio_join_count(join_cell12), 3);
-  total = total + 1; pass = pass + eq_num("join_cell_not_done", tokio_join_is_done(join_cell12), 0);
-  dhoro join_b0: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 20, 3));
-  dhoro join_b1: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 5, 1004));
-  dhoro join_b2: KajDol<songkhya> = tokio_spawn(join_branch12(join_cell12, 10, 2005));
-  dhoro join_done12: songkhya = tokio_block_on(tokio_join_wait(join_cell12));
-  total = total + 1; pass = pass + eq_num("join_cell_done_count", join_done12, 3);
-  total = total + 1; pass = pass + eq_num("join_cell_is_done", tokio_join_is_done(join_cell12), 1);
-  total = total + 1; pass = pass + eq_num("join_cell_value0", tokio_join_value(join_cell12, 0), 3);
-  total = total + 1; pass = pass + eq_num("join_cell_value1", tokio_join_value(join_cell12, 1), 4);
-  total = total + 1; pass = pass + eq_num("join_cell_value2", tokio_join_value(join_cell12, 2), 5);
-  total = total + 1; pass = pass + eq_num("join_cell_dup_complete", tokio_join_complete(join_cell12, 0, 99), 0);
-  total = total + 1; pass = pass + eq_num("join_cell_bad_idx", tokio_join_complete(join_cell12, 7, 1), 0);
-  dhoro join_b0_v: songkhya = tokio_block_on_task(join_b0);
-  dhoro join_b1_v: songkhya = tokio_block_on_task(join_b1);
-  dhoro join_b2_v: songkhya = tokio_block_on_task(join_b2);
-  dhoro v_join12: songkhya = scenario("join_cell", tokio_join_value(join_cell12, 0) * 100 + tokio_join_value(join_cell12, 1) * 10 + tokio_join_value(join_cell12, 2));
-  total = total + 1; pass = pass + eq_num("join_cell", v_join12, 345);
-  dhoro tl12: songkhya = tokio_task_local_new();
-  total = total + 1; pass = pass + eq_num("task_local_unset", tokio_task_local_is_set(tl12), 0);
-  total = total + 1; pass = pass + eq_num("task_local_try_unset", tokio_task_local_try_get(tl12), -1);
-  dhoro v_tl12: songkhya = scenario("task_local_scope", tokio_block_on(task_local_scenario12(tl12)));
-  total = total + 1; pass = pass + eq_num("task_local_scope", v_tl12, 7971);
-  total = total + 1; pass = pass + eq_num("task_local_depth_after", tokio_task_local_depth(tl12), 0);
-  total = total + 1; pass = pass + eq_num("task_local_scope_end_empty", tokio_task_local_scope_end(tl12), 0);
-  dhoro tl12b: songkhya = tokio_task_local_with(41);
-  total = total + 1; pass = pass + eq_num("task_local_with_get", tokio_task_local_get(tl12b), 41);
-  total = total + 1; pass = pass + eq_num("task_local_set_old", tokio_task_local_set(tl12b, 42), 41);
-  total = total + 1; pass = pass + eq_num("task_local_set_get", tokio_task_local_get(tl12b), 42);
-  total = total + 1; pass = pass + eq_num("task_local_clear_old", tokio_task_local_clear(tl12b), 42);
-  total = total + 1; pass = pass + eq_num("task_local_cleared", tokio_task_local_is_set(tl12b), 0);
-  dhoro coop12: songkhya = tokio_coop_new(5);
-  total = total + 1; pass = pass + eq_num("coop_budget", tokio_coop_budget(coop12), 5);
-  total = total + 1; pass = pass + eq_num("coop_remaining_start", tokio_coop_remaining(coop12), 5);
-  dhoro coop_a12: songkhya = tokio_coop_consume(coop12, 3);
-  total = total + 1; pass = pass + eq_num("coop_consume_ok", coop_a12, 1);
-  total = total + 1; pass = pass + eq_num("coop_remaining_after3", tokio_coop_remaining(coop12), 2);
-  dhoro coop_b12: songkhya = tokio_coop_consume(coop12, 3);
-  total = total + 1; pass = pass + eq_num("coop_consume_exhausted", coop_b12, 0);
-  total = total + 1; pass = pass + eq_num("coop_remaining_zero", tokio_coop_remaining(coop12), 0);
-  total = total + 1; pass = pass + eq_num("coop_has_budget_no", tokio_coop_has_budget(coop12), 0);
-  dhoro coop_r12: songkhya = tokio_coop_restore(coop12);
-  total = total + 1; pass = pass + eq_num("coop_restore_amount", coop_r12, 5);
-  total = total + 1; pass = pass + eq_num("coop_remaining_restored", tokio_coop_remaining(coop12), 5);
-  total = total + 1; pass = pass + eq_num("coop_consumed_total", tokio_coop_consumed(coop12), 5);
-  total = total + 1; pass = pass + eq_num("coop_default_budget", tokio_coop_budget(tokio_coop_default()), 128);
-  dhoro v_coop12: songkhya = scenario("coop_budget", coop_a12 * 1000 + coop_b12 * 100 + coop_r12 * 10 + tokio_coop_remaining(coop12));
-  total = total + 1; pass = pass + eq_num("coop_budget", v_coop12, 1155);
-  dhoro listener12: songkhya = tokio_tcp_bind(0);
-  dhoro peek_srv12: KajDol<songkhya> = tokio_spawn(peek_server12(listener12));
-  dhoro v_peek12: songkhya = scenario("tcp_peek_ready", tokio_block_on(peek_client12(tokio_tcp_local_port(listener12))));
-  total = total + 1; pass = pass + eq_num("tcp_peek_ready", v_peek12, 6521311);
-  dhoro peek_srv12_v: songkhya = tokio_block_on_task(peek_srv12);
-  dhoro listener12_c: songkhya = tokio_tcp_listener_close(listener12);
-  dhoro watch_rm12: songkhya = tokio_fs_remove_dir_all("tokio-step12-watch");
-  dhoro watch_dir12: songkhya = tokio_fs_create_dir_all("tokio-step12-watch");
-  total = total + 1; pass = pass + eq_num("fs_watch_dir", watch_dir12, 1);
-  dhoro watch12: songkhya = tokio_fs_watch_new();
-  dhoro bodlano watch12_ok: songkhya = 0;
-  jodi watch12 != 0 { watch12_ok = 1; }
-  total = total + 1; pass = pass + eq_num("fs_watch_new_ok", watch12_ok, 1);
-  dhoro watch_wd12: songkhya = tokio_fs_watch_add(watch12, "tokio-step12-watch", TOKIO_WATCH_CREATE + TOKIO_WATCH_CLOSE_WRITE);
-  dhoro bodlano watch_wd12_ok: songkhya = 0;
-  jodi watch_wd12 > 0 { watch_wd12_ok = 1; }
-  total = total + 1; pass = pass + eq_num("fs_watch_add_wd", watch_wd12_ok, 1);
-  total = total + 1; pass = pass + eq_num("fs_watch_try_empty", tokio_fs_watch_try_read_event(watch12), -2);
-  dhoro watch_f12: songkhya = tokio_fs_create("tokio-step12-watch/f.txt");
-  dhoro watch_fw12: songkhya = tokio_block_on(tokio_fs_write_byte(watch_f12, 120));
-  dhoro watch_fc12: songkhya = tokio_fs_close(watch_f12);
-  dhoro v_watch12: songkhya = scenario("fs_watch", tokio_block_on(watch_collect12(watch12)));
-  total = total + 1; pass = pass + eq_num("fs_watch", v_watch12, 11);
-  total = total + 1; pass = pass + eq_num("fs_watch_name_first_byte", tokio_fs_watch_last_name_byte(watch12, 0), 102);
-  dhoro bodlano watch_ev12_ok: songkhya = 0;
-  jodi tokio_fs_watch_events_read(watch12) >= 2 { watch_ev12_ok = 1; }
-  total = total + 1; pass = pass + eq_num("fs_watch_events_read", watch_ev12_ok, 1);
-  total = total + 1; pass = pass + eq_num("fs_watch_remove", tokio_fs_watch_remove(watch12, watch_wd12), 1);
-  dhoro watch12_c: songkhya = tokio_fs_watch_close(watch12);
-  dhoro watch_rm12b: songkhya = tokio_fs_remove_dir_all("tokio-step12-watch");
-  // Step 12 aliases
-  dhoro alias_join12: songkhya = tokio_join_notun(2);
-  total = total + 1; pass = pass + eq_num("step12_banglish_alias_join", tokio_join_shesh(alias_join12, 0, 1) + tokio_join_shesh(alias_join12, 1, 2), 2);
-  total = total + 1; pass = pass + eq_num("step12_banglish_alias_join_wait", tokio_block_on(tokio_join_opekkha(alias_join12)), 2);
-  dhoro alias_tl12: songkhya = tokio_task_local_notun();
-  dhoro alias_tl12_set: songkhya = tokio_task_local_bosao(alias_tl12, 3);
-  total = total + 1; pass = pass + eq_num("step12_banglish_alias_task_local", tokio_task_local_pao(alias_tl12), 3);
-  dhoro alias_coop12: songkhya = tokio_coop_notun(2);
-  total = total + 1; pass = pass + eq_num("step12_banglish_alias_coop", tokio_coop_khoroch(alias_coop12, 2) * 10 + tokio_coop_ferot_dao(alias_coop12), 12);
-  dhoro alias_join12b: songkhya = টোকিও_জয়েন_নতুন(1);
-  total = total + 1; pass = pass + eq_num("step12_bangla_alias_join", টোকিও_জয়েন_শেষ(alias_join12b, 0, 9), 1);
-  total = total + 1; pass = pass + eq_num("step12_bangla_alias_join_wait", tokio_block_on(টোকিও_জয়েন_অপেক্ষা(alias_join12b)), 1);
-  dhoro alias_tl12b: songkhya = টোকিও_টাস্ক_লোকাল_নতুন();
-  dhoro alias_tl12b_set: songkhya = টোকিও_টাস্ক_লোকাল_বসাও(alias_tl12b, 4);
-  total = total + 1; pass = pass + eq_num("step12_bangla_alias_task_local", টোকিও_টাস্ক_লোকাল_পাও(alias_tl12b), 4);
-  dhoro alias_coop12b: songkhya = টোকিও_কুপ_নতুন(1);
-  total = total + 1; pass = pass + eq_num("step12_bangla_alias_coop", টোকিও_কুপ_খরচ(alias_coop12b, 1) * 10 + টোকিও_কুপ_ফেরত_দাও(alias_coop12b), 11);
-  dhoro alias_watch12: songkhya = tokio_fs_nojor_notun();
-  dhoro bodlano alias_watch12_ok: songkhya = 0;
-  jodi alias_watch12 != 0 { alias_watch12_ok = 1; }
-  total = total + 1; pass = pass + eq_num("step12_banglish_alias_watch", alias_watch12_ok, 1);
-  dhoro alias_watch12_c: songkhya = tokio_fs_watch_close(alias_watch12);
-  dhoro alias_watch12b: songkhya = টোকিও_এফএস_নজর_নতুন();
-  dhoro bodlano alias_watch12b_ok: songkhya = 0;
-  jodi alias_watch12b != 0 { alias_watch12b_ok = 1; }
-  total = total + 1; pass = pass + eq_num("step12_bangla_alias_watch", alias_watch12b_ok, 1);
-  dhoro alias_watch12b_c: songkhya = tokio_fs_watch_close(alias_watch12b);
+  dhoro step12_packed: songkhya = step12_cases();
+  pass = pass + step12_packed / 10000;
+  total = total + step12_packed % 10000;
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);
