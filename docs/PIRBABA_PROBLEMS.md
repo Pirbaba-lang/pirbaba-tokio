@@ -252,3 +252,19 @@ Workaround: `dhoro z: songkhya = opekkha chharo();`
 extra cooperative yield.
 Ask: accept await-free async fns, or name the cause in
 the diagnostic.
+
+Update (same Step 3): yield-await in the four fns did
+NOT clear the error (CI run 51272213275, identical
+location) — await-free async is not the (only) cause.
+The lib had grown to 69 async fns in one module
+(Step 2: 39); suspect an async-fn count/form limit
+around 64 per module, undocumented, with the generic
+diagnostic and a spliced-source location
+(`lib.prr:37:14229`) that does not name the fn.
+Workaround applied together: Step 3 Bangla async
+aliases omitted (69 -> 61 async fns in the module;
+Banglish async aliases kept), `onirapod` blocks moved
+out of async fns into sync helpers, `byte` param
+renamed. Ask: document the limit, name the offending
+fn in the diagnostic, raise/remove the cap so 1:1:1
+async aliases fit.

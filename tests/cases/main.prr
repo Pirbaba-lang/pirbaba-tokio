@@ -583,8 +583,8 @@ kaj mul() -> songkhya {
   dhoro ub3_s: songkhya = tokio_block_on(tokio_mpsc_unbounded_pathao(ub3, 9));
   total = total + 1; pass = pass + eq_num("step3_banglish_alias", tokio_block_on(tokio_mpsc_unbounded_pao(ub3)), 9);
   dhoro ub4: songkhya = টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন();
-  dhoro ub4_s: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(ub4, 8));
-  total = total + 1; pass = pass + eq_num("step3_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(ub4)), 8);
+  dhoro ub4_s: songkhya = tokio_mpsc_unbounded_try_send(ub4, 8);
+  total = total + 1; pass = pass + eq_num("step3_bangla_alias", tokio_mpsc_unbounded_try_recv(ub4), 8);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

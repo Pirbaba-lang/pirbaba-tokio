@@ -1171,18 +1171,18 @@ ekshathe kaj tokio_tcp_read_byte(cell: songkhya) -> songkhya {
   ferot -1;
 }
 // 1 written, -1 error, -2 would-block.
-kaj tokio_tcp_try_write_byte(cell: songkhya, byte: songkhya) -> songkhya {
+kaj tokio_tcp_try_write_byte(cell: songkhya, b: songkhya) -> songkhya {
   dhoro buf: songkhya = tk_buf(1);
-  onirapod { dhoro z: songkhya = lekho8(buf, 0, byte % 256); }
+  onirapod { dhoro z: songkhya = lekho8(buf, 0, b % 256); }
   dhoro bodlano n: songkhya = tk_sys6(44, tk_w(cell, 0), buf, 1, 16384, 0, 0);
   jotokkhon n == -4 { n = tk_sys6(44, tk_w(cell, 0), buf, 1, 16384, 0, 0); }
   jodi n == -11 { ferot -2; }
   jodi n != 1 { ferot -1; }
   ferot 1;
 }
-ekshathe kaj tokio_tcp_write_byte(cell: songkhya, byte: songkhya) -> songkhya {
+ekshathe kaj tokio_tcp_write_byte(cell: songkhya, b: songkhya) -> songkhya {
   jotokkhon sotto {
-    dhoro v: songkhya = tokio_tcp_try_write_byte(cell, byte);
+    dhoro v: songkhya = tokio_tcp_try_write_byte(cell, b);
     jodi v != -2 { ferot v; }
     dhoro z: songkhya = opekkha ghumo(1);
   }
@@ -1245,10 +1245,16 @@ kaj tokio_fs_file_size(cell: songkhya) -> songkhya {
 kaj tokio_fs_seek(cell: songkhya, offset: songkhya) -> songkhya {
   ferot tk_sys6(8, tk_w(cell, 0), offset, 0, 0, 0, 0);
 }
-ekshathe kaj tokio_fs_write_byte(cell: songkhya, byte: songkhya) -> songkhya {
+kaj tk_store_byte(buf: songkhya, b: songkhya) -> songkhya {
+  onirapod { ferot lekho8(buf, 0, b % 256); }
+}
+kaj tk_load_byte(buf: songkhya) -> songkhya {
+  onirapod { ferot poro8(buf, 0); }
+}
+ekshathe kaj tokio_fs_write_byte(cell: songkhya, b: songkhya) -> songkhya {
   dhoro zy: songkhya = opekkha chharo();
   dhoro buf: songkhya = tk_buf(1);
-  onirapod { dhoro z: songkhya = lekho8(buf, 0, byte % 256); }
+  dhoro z: songkhya = tk_store_byte(buf, b);
   dhoro n: songkhya = tk_sys6(1, tk_w(cell, 0), buf, 1, 0, 0, 0);
   jodi n != 1 { ferot -1; }
   ferot 1;
@@ -1258,7 +1264,7 @@ ekshathe kaj tokio_fs_read_byte(cell: songkhya) -> songkhya {
   dhoro buf: songkhya = tk_buf(1);
   dhoro n: songkhya = tk_sys6(0, tk_w(cell, 0), buf, 1, 0, 0, 0);
   jodi n <= 0 { ferot -1; }
-  onirapod { ferot poro8(buf, 0); }
+  ferot tk_load_byte(buf);
 }
 
 // ---- Step 3 Banglish aliases (1:1:1, main ops) ----
@@ -1282,44 +1288,21 @@ ekshathe kaj tokio_tcp_jog(a: songkhya, b: songkhya, c: songkhya, d: songkhya, p
 ekshathe kaj tokio_tcp_bait_poro(cell: songkhya) -> songkhya {
   ferot opekkha tokio_tcp_read_byte(cell);
 }
-ekshathe kaj tokio_tcp_bait_lekho(cell: songkhya, byte: songkhya) -> songkhya {
-  ferot opekkha tokio_tcp_write_byte(cell, byte);
+ekshathe kaj tokio_tcp_bait_lekho(cell: songkhya, b: songkhya) -> songkhya {
+  ferot opekkha tokio_tcp_write_byte(cell, b);
 }
 kaj tokio_fs_banao(path: &lekha) -> songkhya { ferot tokio_fs_create(path); }
 kaj tokio_fs_kholo(path: &lekha) -> songkhya { ferot tokio_fs_open(path); }
-ekshathe kaj tokio_fs_bait_lekho(cell: songkhya, byte: songkhya) -> songkhya {
-  ferot opekkha tokio_fs_write_byte(cell, byte);
+ekshathe kaj tokio_fs_bait_lekho(cell: songkhya, b: songkhya) -> songkhya {
+  ferot opekkha tokio_fs_write_byte(cell, b);
 }
 ekshathe kaj tokio_fs_bait_poro(cell: songkhya) -> songkhya {
   ferot opekkha tokio_fs_read_byte(cell);
 }
 
-// ---- Step 3 Bangla aliases (1:1:1, main ops) ----
+// ---- Step 3 Bangla aliases (sync ops; async Bangla
+// aliases omitted in Step 3 — TK8 async-form limit) ----
 কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন() -> সংখ্যা { ফেরত tokio_mpsc_unbounded_new(); }
-একসাথে কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_mpsc_unbounded_send(cell, v);
-}
-একসাথে কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(cell: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_mpsc_unbounded_recv(cell);
-}
 কাজ টোকিও_টিসিপি_বাঁধো(port: সংখ্যা) -> সংখ্যা { ফেরত tokio_tcp_bind(port); }
-একসাথে কাজ টোকিও_টিসিপি_গ্রহণ(cell: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_tcp_accept(cell);
-}
-একসাথে কাজ টোকিও_টিসিপি_যোগ(a: সংখ্যা, b: সংখ্যা, c: সংখ্যা, d: সংখ্যা, port: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_tcp_connect(a, b, c, d, port);
-}
-একসাথে কাজ টোকিও_টিসিপি_বাইট_পড়ো(cell: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_tcp_read_byte(cell);
-}
-একসাথে কাজ টোকিও_টিসিপি_বাইট_লেখো(cell: সংখ্যা, byte: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_tcp_write_byte(cell, byte);
-}
 কাজ টোকিও_এফএস_বানাও(path: &লেখা) -> সংখ্যা { ফেরত tokio_fs_create(path); }
 কাজ টোকিও_এফএস_খোলো(path: &লেখা) -> সংখ্যা { ফেরত tokio_fs_open(path); }
-একসাথে কাজ টোকিও_এফএস_বাইট_লেখো(cell: সংখ্যা, byte: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_fs_write_byte(cell, byte);
-}
-একসাথে কাজ টোকিও_এফএস_বাইট_পড়ো(cell: সংখ্যা) -> সংখ্যা {
-  ফেরত অপেক্ষা tokio_fs_read_byte(cell);
-}
