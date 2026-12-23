@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0 — Step 5: process + signal + stdio/copy_bidirectional + Unix/DNS + acquire_many (2026-12-23)
+
+- process: `Command`/`Child` over fork/execve/wait4 —
+  fixed argv (<= 4 borrowed lekha args), piped
+  stdin/stdout/stderr byte io, wait/try_wait/kill
+  (SIGKILL)/kill_signal/id/kill_on_drop explicit,
+  oracle-checked (true/false/echo/cat/stderr/kill);
+  empty env, spawn failure exits 127 (TK11/TK12).
+- signal: unix signal streams + ctrl_c/terminate
+  handles via signalfd, raise-to-self, oracle-checked
+  SIGUSR1/SIGTERM; creating a stream blocks the signal
+  process-wide (divergence, TK11).
+- io: stdin/stdout/stderr fd handles,
+  `copy_bidirectional` over tcp/fs/duplex/fd/unix byte
+  layer with EOF shutdown propagation, oracle-checked.
+- net: `UnixListener`/`UnixStream` byte io
+  (oracle echo-checked); `lookup_host` via getaddrinfo
+  FFI, first IPv4 + count (oracle-checked localhost),
+  blocking on executor (TK11).
+- sync: `Semaphore` acquire_many/try_acquire_many/
+  add_permits/forget_permits, oracle-checked.
+- Trimmed, not faked: Command env/cwd builders,
+  abstract unix sockets, IPv6 DNS, AsyncRead/
+  AsyncWrite traits, permit RAII (TK3).
+- New Pirbaba problems TK11-TK12 logged for the
+  creator chat.
+- Step 4 verdict was CI run 51275591603 green,
+  PASS 170/170, oracle 60 exact + 1 divergence.
+
 ## 0.4.0 — Step 4: UDP + duplex/copy/bufio + fs dir/metadata + cancellation hardening (2026-12-23)
 
 - net: `UdpSocket` byte datagrams (bind/send_to/

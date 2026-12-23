@@ -640,5 +640,192 @@ fn main() {
             .unwrap()
             .unwrap();
         scenario("cancel_notify", v);
+        // ---- Step 5 ----
+        // semaphore_acquire_many
+        {
+            let sem = Semaphore::new(5);
+            let try_ok = match sem.try_acquire_many(3) {
+                Ok(p) => {
+                    p.forget();
+                    1
+                }
+                Err(_) => 0,
+            };
+            let try_fail = if sem.try_acquire_many(3).is_ok() { 1 } else { 0 };
+            let acq = sem.acquire_many(2).await.unwrap();
+            let acq_n = 2i64;
+            acq.forget();
+            sem.add_permits(3);
+            let acq3 = sem.acquire_many(3).await.unwrap();
+            acq3.forget();
+            scenario(
+                "semaphore_acquire_many",
+                try_ok * 1000 + try_fail * 100 + acq_n * 10 + sem.available_permits() as i64,
+            );
+        }
+        // io_std_fds
+        {
+            use std::os::unix::io::AsRawFd;
+            let stdin = tokio::io::stdin();
+            let stdout = tokio::io::stdout();
+            let stderr = tokio::io::stderr();
+            scenario(
+                "io_std_fds",
+                stdin.as_raw_fd() as i64 * 100
+                    + stdout.as_raw_fd() as i64 * 10
+                    + stderr.as_raw_fd() as i64,
+            );
+        }
+        // copy_bidirectional_duplex
+        {
+            let (mut a, mut b) = duplex(8);
+            let (mut c, mut d) = duplex(8);
+            let task = tokio::spawn(async move {
+                tokio::io::copy_bidirectional(&mut b, &mut c).await.unwrap()
+            });
+            a.write_all(&[10, 20]).await.unwrap();
+            let mut two = [0u8; 2];
+            d.read_exact(&mut two).await.unwrap();
+            d.write_all(&[5]).await.unwrap();
+            let mut one = [0u8; 1];
+            a.read_exact(&mut one).await.unwrap();
+            a.shutdown().await.unwrap();
+            d.shutdown().await.unwrap();
+            let (ab, ba) = task.await.unwrap();
+            scenario(
+                "copy_bidirectional_duplex",
+                ab as i64 * 1000 + ba as i64 + two[0] as i64 + two[1] as i64 + one[0] as i64,
+            );
+        }
+        // unix_try_read_wouldblock / unix_echo_sum
+        {
+            use tokio::net::{UnixListener, UnixStream};
+            let path = "tokio-step5.sock";
+            let _ = std::fs::remove_file(path);
+            let listener = UnixListener::bind(path).unwrap();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                let mut extra = [0u8; 1];
+                let _ = stream.read(&mut extra).await.unwrap();
+                buf[0]
+            });
+            let mut client = UnixStream::connect(path).await.unwrap();
+            let mut one = [0u8; 1];
+            let wouldblock = match client.try_read(&mut one) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -2,
+                _ => 0,
+            };
+            scenario("unix_try_read_wouldblock", wouldblock);
+            client.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            client.read_exact(&mut reply).await.unwrap();
+            scenario("unix_echo_sum", reply[0] as i64);
+            client.shutdown().await.unwrap();
+            server.await.unwrap();
+            let _ = std::fs::remove_file(path);
+        }
+        // lookup_localhost_ipv4
+        {
+            let mut ip = 0i64;
+            for addr in tokio::net::lookup_host(("localhost", 80)).await.unwrap() {
+                if let std::net::IpAddr::V4(v4) = addr.ip() {
+                    let o = v4.octets();
+                    ip = o[0] as i64 * 16777216
+                        + o[1] as i64 * 65536
+                        + o[2] as i64 * 256
+                        + o[3] as i64;
+                    break;
+                }
+            }
+            scenario("lookup_localhost_ipv4", ip);
+        }
+        // process scenarios
+        {
+            use std::os::unix::process::ExitStatusExt;
+            use std::process::Stdio;
+            let status = tokio::process::Command::new("/bin/true")
+                .status()
+                .await
+                .unwrap();
+            scenario("process_true_exit", status.code().unwrap() as i64);
+            let status = tokio::process::Command::new("/bin/false")
+                .status()
+                .await
+                .unwrap();
+            scenario("process_false_exit", status.code().unwrap() as i64);
+            let out = tokio::process::Command::new("/bin/echo")
+                .arg("hi")
+                .stdout(Stdio::piped())
+                .output()
+                .await
+                .unwrap();
+            scenario(
+                "process_echo_stdout",
+                out.stdout.iter().map(|b| *b as i64).sum::<i64>() * 10
+                    + out.status.code().unwrap() as i64,
+            );
+            let mut child = tokio::process::Command::new("/bin/cat")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut child_stdin = child.stdin.take().unwrap();
+            child_stdin.write_all(&[20, 22]).await.unwrap();
+            drop(child_stdin);
+            let mut child_stdout = child.stdout.take().unwrap();
+            let mut buf = Vec::new();
+            child_stdout.read_to_end(&mut buf).await.unwrap();
+            let status = child.wait().await.unwrap();
+            scenario(
+                "process_cat_stdin_stdout",
+                buf.iter().map(|b| *b as i64).sum::<i64>() * 10
+                    + status.code().unwrap() as i64,
+            );
+            let out = tokio::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("echo hi >&2")
+                .stderr(Stdio::piped())
+                .output()
+                .await
+                .unwrap();
+            scenario(
+                "process_stderr_sum",
+                out.stderr.iter().map(|b| *b as i64).sum::<i64>() * 10
+                    + out.status.code().unwrap() as i64,
+            );
+            let mut child = tokio::process::Command::new("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .unwrap();
+            child.kill().await.unwrap();
+            let status = child.wait().await.unwrap();
+            scenario(
+                "process_kill_signal",
+                status.signal().unwrap() as i64,
+            );
+        }
+        // signal scenarios (raise via /bin/kill to self)
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut usr1 = signal(SignalKind::user_defined1()).unwrap();
+            std::process::Command::new("/bin/kill")
+                .arg("-USR1")
+                .arg(std::process::id().to_string())
+                .status()
+                .unwrap();
+            usr1.recv().await.unwrap();
+            scenario("signal_user1_recv", 10);
+            let mut term = signal(SignalKind::terminate()).unwrap();
+            std::process::Command::new("/bin/kill")
+                .arg("-TERM")
+                .arg(std::process::id().to_string())
+                .status()
+                .unwrap();
+            term.recv().await.unwrap();
+            scenario("signal_terminate_recv", 15);
+        }
     });
 }

@@ -1,10 +1,10 @@
-# Parity vs tokio 1.55.0 — Step 4 (0.4.0)
+# Parity vs tokio 1.55.0 — Step 5 (0.5.0)
 
 Honest matrix. Counts are API-area rows below, not
 upstream items: upstream `tokio/src` is 384 `.rs` files,
 ~112k lines (runtime/sync/time/task/io/net/fs/process/
-signal). Steps 1-4 cover runtime/task/time/sync core
-plus byte-io net/fs/duplex slices. **NOT parity, NOT 1.0 /
+signal). Steps 1-5 cover runtime/task/time/sync core
+plus byte-io net/fs/duplex, process, signal, unix and DNS slices. **NOT parity, NOT 1.0 /
 NOT_READY.**
 
 Legend: HAVE = behaviour present and CI-checked against
@@ -15,8 +15,9 @@ Step 1 verdict: CI run 51270319119 green on 53ed015,
 cases PASS 53/53, oracle 23 exact + 1 divergence.
 Step 2 verdict: CI run 51271082608 green on 9dcd9a4,
 cases PASS 86/86, oracle 37 exact + 1 divergence.
-Step 3 verdict: CI run 51273656291 green on dea36b5,
 cases PASS 126/126, oracle 49 exact + 1 divergence.
+Step 4 verdict: CI run 51275591603 green on 3edaa11,
+cases PASS 170/170, oracle 60 exact + 1 divergence.
 
 ## HAVE (16)
 
@@ -39,7 +40,7 @@ cases PASS 126/126, oracle 49 exact + 1 divergence.
 | watch wait_for | waits for a target value, closed yields -1 (oracle-checked) |
 | cancellation while waiting | abort a mutex/semaphore/mpsc-recv/notify waiter: no lost wakeup/permit leak (oracle-checked); notify/barrier also expose explicit register+cancel (barrier cancel is a divergence — Tokio Barrier::wait is not cancel-safe) |
 
-## PARTIAL (21)
+## PARTIAL (26)
 
 | Area | Divergence |
 |---|---|
@@ -55,17 +56,22 @@ cases PASS 126/126, oracle 49 exact + 1 divergence.
 | Notify | permit/FIFO notify_one/notify_waiters, register+cancel ticket (cancelled/dead tickets skipped via 20 ms heartbeat, fairness kept; TK9); poll-sleep (1 ms) waiting (TK2), no `Notified` future type |
 | Mutex | i64 value only; explicit unlock, no RAII guard (TK3); fairness not guaranteed |
 | RwLock | i64 only; explicit unlocks; fairness/writer-preference not guaranteed |
-| Semaphore | acquire/try/release/close; no permits RAII, no acquire_many |
+| Semaphore | acquire/acquire_many/try_acquire_many/add_permits/forget_permits/release/close (oracle-checked); no permit RAII (TK3), fairness not guaranteed |
 | OnceCell | i64 only; get_or_init takes value, not closure; no `get_mut`/take |
 | metrics | counted spawn/block_on/abort only; uncounted spawn invisible; no per-worker metrics |
 | net TcpListener/TcpStream | loopback bind/accept/connect, byte read/write, try_read would-block, readable/writable poll, shutdown_write (oracle echo-checked); byte-at-a-time, connect blocking-then-nonblock, raw syscalls (TK7); no peer addr, no split halves |
 | net UdpSocket | loopback bind/send_to/recv_from/connect/send/recv byte datagrams, try_recv would-block, peer recorded, readable/writable poll (oracle echo-checked); buffer send/recv are try_ sync only (TK8), raw syscalls (TK7); no broadcast/multicast/TTL options |
-| io duplex + copy | bounded in-memory duplex pair (shutdown EOF, close drops read side), io::copy over tcp/fs/duplex byte layer (oracle-checked); byte-at-a-time, no AsyncRead/AsyncWrite traits, no copy_bidirectional |
+| io duplex + copy | bounded duplex pair, io::copy + copy_bidirectional over tcp/fs/duplex/fd/unix byte layer with EOF shutdown propagation (oracle-checked); byte-at-a-time, counts packed into one songkhya, no AsyncRead/AsyncWrite traits |
 | io BufReader/BufWriter | buffered byte read/write + flush over tcp/fs/duplex (oracle-checked); writer flushes when buffer fills (Tokio: on next write), byte-at-a-time |
 | fs File + dir/metadata | create/open/read/write byte, size, seek, remove, create_dir/remove_dir, read_dir (count/name bytes/contains), metadata size/mode/is_dir/is_file (oracle-checked); byte-at-a-time, entry names not lekha values (TK10), read_dir single getdents call cap 256 entries, raw syscalls (TK7) |
+| io stdin/stdout/stderr | fd handles 0/1/2, byte read/write (oracle fd-checked); stdin set nonblocking (Tokio: blocking pool), no buffering/locking |
+| net UnixListener/UnixStream | filesystem-path bind/accept/connect, byte io, try_read would-block, shutdown_write (oracle echo-checked); no abstract sockets, no peer creds, connect blocking-then-nonblock (TK7) |
+| net lookup_host | getaddrinfo FFI, first IPv4 + count (oracle-checked localhost); blocking on executor (Tokio: blocking pool), IPv4 only, extern routes consumer builds through cc (TK11) |
+| process Command/Child | fixed argv <= 4 borrowed lekha args, piped stdin/stdout/stderr byte io, wait/try_wait/kill(SIGKILL)/kill_signal/id/kill_on_drop explicit (oracle-checked true/false/echo/cat/stderr/kill); empty env, no cwd/env/uid/stdin-stdout builders beyond piped flags, wait yields -signo for signal death, spawn failure exits 127 (TK11/TK12) |
+| signal | unix signal streams + ctrl_c/terminate handles via signalfd, raise-to-self (oracle-checked SIGUSR1/SIGTERM); creating a stream blocks the signal process-wide and close unblocks (Tokio registry does not block), one signo per stream, no Windows ctrl events (TK11) |
 | task values + waiting | scalar (i64) only everywhere (TK1); poll-sleep (1 ms), no parking/waker (TK2) |
 
-## MISSING (8 areas, non-exhaustive)
+## MISSING (6 areas, non-exhaustive)
 
 - multi-thread scheduler, work stealing, `spawn_blocking`
   (inexpressible with user closure, TK6), `JoinSet`
@@ -75,17 +81,16 @@ cases PASS 126/126, oracle 49 exact + 1 divergence.
 - sync: `SetOnce` as distinct type, generic payloads,
   `OwnedMutexGuard` etc., WeakSender
 - io: `AsyncRead`/`AsyncWrite` buffer traits,
-  `copy_bidirectional`, stdin/stdout/stderr
-- net: Unix sockets, DNS lookup, IPv6
-- process: `Command`, child stdin/stdout
-- signal: ctrl-c, unix signals
+  `ReadBuf`, split halves, `AsyncFd`
+- net: IPv6, `TcpSocket` options, peer/local addr types
 - runtime `Handle`, `EnterGuard`, blocking pool;
   macros `#[tokio::main]`/`select!`/`join!`/`pin!`;
   tracing / `tokio-util` / `tokio-stream` / test utilities
 
-## Step 5 candidates
+## Step 6 candidates
 
-process::Command + signal ctrl-c over the fd layer;
-io stdin/stdout/stderr + copy_bidirectional; net Unix
-sockets / DNS; sync acquire_many + owned guards shape;
+io buffer read/write forms + split halves shape;
+net peer/local addr + TcpSocket options; process
+env/cwd builders if owned strings land (TK12);
+time paused clock; sync owned-guard shape;
 JoinSet/spawn_blocking only if TK1/TK6 move upstream.

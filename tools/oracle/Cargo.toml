@@ -1,6 +1,6 @@
 [package]
 name = "tokio-oracle"
-version = "0.3.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT"
 description = "Real Tokio 1.55.0 side of the pirbaba-tokio differential harness (CI only, not shipped)"
@@ -10,4 +10,4 @@ name = "tokio-oracle"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "=1.55.0", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "macros", "net", "fs", "io-util"] }
+tokio = { version = "=1.55.0", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "macros", "net", "fs", "io-util", "process", "signal"] }

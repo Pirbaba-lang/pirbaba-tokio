@@ -374,3 +374,73 @@ plus `tokio_fs_dir_contains(cell, "a.txt")`, and
 buffer io as raw buffer addresses.
 Workaround: byte access + contains, as above.
 Ask: lean `lekha`/`nijlekha` from-bytes constructor.
+
+## Step 5
+
+### TK11 — no std process/signal/unix-socket/DNS surface; DNS FFI changes consumer linkage
+
+Severity: medium.
+
+Tokio Step 5 areas have no Pirbaba std counterpart in
+0.13.1 (extends TK5/TK7): no process spawn/wait, no
+signal streams, no unix sockets, no DNS resolution.
+Workarounds shipped, all raw Linux syscalls except DNS:
+fork/execve/wait4/pipe2 for `process::Command`,
+signalfd + rt_sigprocmask for signal streams (creating
+a stream blocks the signal process-wide — Tokio's
+registry does not block, a real semantic divergence),
+AF_UNIX socket syscalls, and `extern "C" getaddrinfo`
+for `lookup_host`. The DNS part has a second edge:
+per LANGUAGE.md §8d, an `extern "C"` declaration routes
+the build through `cc`, so every consumer of this
+library inherits cc/dynamic linkage even if it never
+calls lookup_host — there is no optional/lazy FFI
+surface a library can hide behind. Minimal repro shape:
+
+```pirbaba
+byabohar alloc;
+byabohar tokio; // consumer only spawns tasks
+kaj mul() -> songkhya {
+  ferot tokio_block_on(tokio_ready(42));
+}
+// Still cc-routed/dynamic because lib.prr declares
+// extern "C" getaddrinfo for lookup_host.
+```
+
+Expected: std process/signal/unix/DNS modules (all
+three spellings) with nonblocking fds, or at minimum
+an FFI form whose linkage cost is paid only by
+consumers that use it. Actual: raw syscalls + signalfd
+blocking divergence + library-wide cc routing.
+Ask: std modules for these areas; failing that,
+document the consumer-linkage consequence of a library
+extern in §8d and consider dead-extern elimination.
+
+### TK12 — no owned-string storage in handle cells; Command argv is borrowed literals
+
+Severity: low.
+
+`process::Command` must own its program/argv strings
+between builder calls and spawn. A lean library cell
+can only store borrowed `lekha` pointers
+(`lekha_thikana(arg)`); owning a copy needs std string
+(`nijlekha`) with its CL36 method-budget cost, the
+same wall as TK10. Minimal repro shape:
+
+```pirbaba
+byabohar alloc; // lean imports only (CL36)
+kaj build() -> songkhya {
+  dhoro cmd: songkhya = tokio_command_new("/bin/echo");
+  dhoro a: songkhya = tokio_command_arg(cmd, "hi");
+  ferot cmd; // cell holds borrowed pointers only;
+  // a runtime-built arg would dangle after return
+}
+```
+
+Expected: a lean owned-string type / cell storage
+usable without importing all of std string, or
+Command-shaped std process API owning its argv.
+Actual: Step 5 caps argv at 4 borrowed args and
+documents literals-only; env/cwd builders trimmed for
+the same reason. Ask: lean owned-string constructor +
+storage (with TK10's from-bytes constructor).

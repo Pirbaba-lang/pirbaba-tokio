@@ -323,6 +323,71 @@ ekshathe kaj cancel_notify_scenario(cell: songkhya) -> songkhya {
   dhoro n: songkhya = tokio_notify_one(cell);
   ferot opekkha tokio_timeout_task(100, t2);
 }
+// ---- Step 5 helpers ----
+ekshathe kaj bidir_duplex_scenario(pair1: songkhya, pair2: songkhya) -> songkhya {
+  dhoro a: songkhya = tokio_duplex_a(pair1);
+  dhoro b: songkhya = tokio_duplex_b(pair1);
+  dhoro c: songkhya = tokio_duplex_a(pair2);
+  dhoro d: songkhya = tokio_duplex_b(pair2);
+  dhoro task: KajDol<songkhya> = tokio_spawn(tokio_io_copy_bidirectional_duplex(b, c));
+  dhoro w1: songkhya = opekkha tokio_duplex_write_byte(a, 10);
+  dhoro w2: songkhya = opekkha tokio_duplex_write_byte(a, 20);
+  dhoro r1: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro r2: songkhya = opekkha tokio_duplex_read_byte(d);
+  dhoro w3: songkhya = opekkha tokio_duplex_write_byte(d, 5);
+  dhoro r3: songkhya = opekkha tokio_duplex_read_byte(a);
+  dhoro sh1: songkhya = tokio_duplex_shutdown_write(a);
+  dhoro sh2: songkhya = tokio_duplex_shutdown_write(d);
+  dhoro counts: songkhya = opekkha task;
+  ferot counts + r1 + r2 + r3;
+}
+ekshathe kaj bidir_tcp_scenario(listener: songkhya, port: songkhya, pair: songkhya) -> songkhya {
+  dhoro accept_task: KajDol<songkhya> = tokio_spawn(tokio_tcp_accept(listener));
+  dhoro client: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
+  dhoro server: songkhya = opekkha accept_task;
+  dhoro dup_a: songkhya = tokio_duplex_a(pair);
+  dhoro dup_b: songkhya = tokio_duplex_b(pair);
+  dhoro task: KajDol<songkhya> = tokio_spawn(tokio_io_copy_bidirectional(TOKIO_IO_TCP, server, TOKIO_IO_DUPLEX, dup_a));
+  dhoro w1: songkhya = opekkha tokio_tcp_write_byte(client, 20);
+  dhoro r1: songkhya = opekkha tokio_duplex_read_byte(dup_b);
+  dhoro w2: songkhya = opekkha tokio_duplex_write_byte(dup_b, 22);
+  dhoro r2: songkhya = opekkha tokio_tcp_read_byte(client);
+  dhoro sh1: songkhya = tokio_tcp_shutdown_write(client);
+  dhoro sh2: songkhya = tokio_duplex_shutdown_write(dup_b);
+  dhoro counts: songkhya = opekkha task;
+  dhoro cc: songkhya = tokio_tcp_stream_close(client);
+  dhoro sc: songkhya = tokio_tcp_stream_close(server);
+  ferot counts + r1 + r2;
+}
+ekshathe kaj unix_echo_server(listener: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_unix_accept(listener);
+  dhoro v: songkhya = opekkha tokio_unix_read_byte(stream);
+  dhoro w: songkhya = opekkha tokio_unix_write_byte(stream, v + 12);
+  dhoro eof: songkhya = opekkha tokio_unix_read_byte(stream);
+  dhoro c: songkhya = tokio_unix_stream_close(stream);
+  ferot v * 100 + eof + 1;
+}
+ekshathe kaj child_stdout_sum(child: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_child_read_stdout_byte(child);
+    jodi v < 0 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj child_stderr_sum(child: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = opekkha tokio_child_read_stderr_byte(child);
+    jodi v < 0 { ferot sum; }
+    sum = sum + v;
+  }
+  ferot sum;
+}
+ekshathe kaj sem_many_waiter(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_semaphore_acquire_many(cell, 3);
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -810,6 +875,167 @@ kaj mul() -> songkhya {
   dhoro dup7: songkhya = টোকিও_ডুপ্লেক্স_নতুন(4);
   dhoro dup7_w: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_ডুপ্লেক্স_লেখো(tokio_duplex_a(dup7), 7));
   total = total + 1; pass = pass + eq_num("step4_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_ডুপ্লেক্স_পড়ো(tokio_duplex_b(dup7))), 7);
+
+  // ---- Step 5 ----
+  // semaphore acquire_many / try_acquire_many / forget
+  dhoro sem5: songkhya = tokio_semaphore_new(5);
+  dhoro sem5_try: songkhya = tokio_semaphore_try_acquire_many(sem5, 3);
+  dhoro sem5_try_fail: songkhya = tokio_semaphore_try_acquire_many(sem5, 3);
+  dhoro sem5_acq: songkhya = tokio_block_on(tokio_semaphore_acquire_many(sem5, 2));
+  dhoro sem5_add: songkhya = tokio_semaphore_add_permits(sem5, 3);
+  dhoro sem5_acq3: songkhya = tokio_block_on(tokio_semaphore_acquire_many(sem5, 3));
+  dhoro v_sem5: songkhya = scenario("semaphore_acquire_many", sem5_try * 1000 + sem5_try_fail * 100 + sem5_acq * 10 + tokio_semaphore_available(sem5));
+  total = total + 1; pass = pass + eq_num("semaphore_acquire_many", v_sem5, 1020);
+  total = total + 1; pass = pass + eq_num("semaphore_acquire_many_3", sem5_acq3, 3);
+  total = total + 1; pass = pass + eq_num("semaphore_try_many_zero", tokio_semaphore_try_acquire_many(sem5, 0), 1);
+  dhoro sem5_rel: songkhya = tokio_semaphore_release(sem5, 4);
+  total = total + 1; pass = pass + eq_num("semaphore_forget_permits", tokio_semaphore_forget_permits(sem5, 10), 4);
+  total = total + 1; pass = pass + eq_num("semaphore_forget_drained", tokio_semaphore_available(sem5), 0);
+  // acquire_many waiter wakes when permits land; closed
+  dhoro sem6: songkhya = tokio_semaphore_new(1);
+  dhoro sem6_task: KajDol<songkhya> = tokio_spawn(sem_many_waiter(sem6));
+  dhoro sem6_sleep: songkhya = tokio_block_on(tokio_sleep(15));
+  dhoro sem6_rel: songkhya = tokio_semaphore_release(sem6, 2);
+  total = total + 1; pass = pass + eq_num("semaphore_many_waiter", tokio_block_on_task(sem6_task), 3);
+  dhoro sem7: songkhya = tokio_semaphore_new(0);
+  dhoro sem7_close: songkhya = tokio_semaphore_close(sem7);
+  total = total + 1; pass = pass + eq_num("semaphore_many_closed", tokio_block_on(tokio_semaphore_acquire_many(sem7, 1)), 0);
+  total = total + 1; pass = pass + eq_num("semaphore_many_zero_closed", tokio_semaphore_try_acquire_many(sem7, 0), 1);
+  // io stdin/stdout/stderr handles
+  dhoro std_in: songkhya = tokio_io_stdin();
+  dhoro std_out: songkhya = tokio_io_stdout();
+  dhoro std_err: songkhya = tokio_io_stderr();
+  dhoro v_stdio: songkhya = scenario("io_std_fds", tokio_io_fd_of(std_in) * 100 + tokio_io_fd_of(std_out) * 10 + tokio_io_fd_of(std_err));
+  total = total + 1; pass = pass + eq_num("io_std_fds", v_stdio, 12);
+  dhoro std_in_try: songkhya = tokio_io_stdin_try_read_byte(std_in);
+  dhoro bodlano std_in_ok: songkhya = 0;
+  jodi std_in_try >= -2 { std_in_ok = 1; }
+  total = total + 1; pass = pass + eq_num("io_stdin_try_read_code", std_in_ok, 1);
+  total = total + 1; pass = pass + eq_num("io_stdout_write_byte", tokio_block_on(tokio_io_stdout_write_byte(std_out, 88)), 1);
+  dhoro std_out_nl: songkhya = tokio_block_on(tokio_io_stdout_write_byte(std_out, 10));
+  total = total + 1; pass = pass + eq_num("io_stderr_write_byte", tokio_block_on(tokio_io_stderr_write_byte(std_err, 89)), 1);
+  dhoro std_err_nl: songkhya = tokio_block_on(tokio_io_stderr_write_byte(std_err, 10));
+  // copy_bidirectional duplex<->duplex and tcp<->duplex
+  dhoro v_bidir: songkhya = scenario("copy_bidirectional_duplex", tokio_block_on(bidir_duplex_scenario(tokio_duplex_new(8), tokio_duplex_new(8))));
+  total = total + 1; pass = pass + eq_num("copy_bidirectional_duplex", v_bidir, 2036);
+  dhoro bidir_listener: songkhya = tokio_tcp_bind(0);
+  total = total + 1; pass = pass + eq_num("copy_bidirectional_tcp", tokio_block_on(bidir_tcp_scenario(bidir_listener, tokio_tcp_local_port(bidir_listener), tokio_duplex_new(8))), 1043);
+  dhoro bidir_lc: songkhya = tokio_tcp_listener_close(bidir_listener);
+  // unix socket echo
+  dhoro unix_rm0: songkhya = tokio_fs_remove("tokio-step5.sock");
+  dhoro unix_listener: songkhya = tokio_unix_bind("tokio-step5.sock");
+  dhoro bodlano unix_bind_ok: songkhya = 0;
+  jodi unix_listener != 0 { unix_bind_ok = 1; }
+  total = total + 1; pass = pass + eq_num("unix_bind_ok", unix_bind_ok, 1);
+  dhoro unix_task: KajDol<songkhya> = tokio_spawn(unix_echo_server(unix_listener));
+  dhoro unix_client: songkhya = tokio_block_on(tokio_unix_connect("tokio-step5.sock"));
+  dhoro v_unix_wb: songkhya = scenario("unix_try_read_wouldblock", tokio_unix_try_read_byte(unix_client));
+  total = total + 1; pass = pass + eq_num("unix_try_read_wouldblock", v_unix_wb, -2);
+  dhoro unix_w: songkhya = tokio_block_on(tokio_unix_write_byte(unix_client, 30));
+  dhoro v_unix: songkhya = scenario("unix_echo_sum", tokio_block_on(tokio_unix_read_byte(unix_client)));
+  total = total + 1; pass = pass + eq_num("unix_echo_sum", v_unix, 42);
+  dhoro unix_sh: songkhya = tokio_unix_shutdown_write(unix_client);
+  total = total + 1; pass = pass + eq_num("unix_server_eof_packed", tokio_block_on_task(unix_task), 3000);
+  dhoro unix_cc: songkhya = tokio_unix_stream_close(unix_client);
+  dhoro unix_lc: songkhya = tokio_unix_listener_close(unix_listener);
+  total = total + 1; pass = pass + eq_num("unix_remove_path", tokio_fs_remove("tokio-step5.sock"), 1);
+  total = total + 1; pass = pass + eq_num("unix_connect_missing", tokio_block_on(tokio_unix_connect("tokio-step5.sock")), 0);
+  // DNS lookup_host
+  dhoro v_dns: songkhya = scenario("lookup_localhost_ipv4", tokio_block_on(tokio_lookup_host("localhost", 80)));
+  total = total + 1; pass = pass + eq_num("lookup_localhost_ipv4", v_dns, 2130706433);
+  total = total + 1; pass = pass + eq_num("lookup_numeric_ipv4", tokio_lookup_host_ipv4("127.0.0.1", 443), 2130706433);
+  dhoro dns_count: songkhya = tokio_lookup_host_count("localhost", 80);
+  dhoro bodlano dns_count_ok: songkhya = 0;
+  jodi dns_count >= 1 { dns_count_ok = 1; }
+  total = total + 1; pass = pass + eq_num("lookup_localhost_count", dns_count_ok, 1);
+  total = total + 1; pass = pass + eq_num("lookup_bad_host", tokio_lookup_host_ipv4("999.999.999.999", 80), 0);
+  // process: true / false exit codes
+  dhoro cmd_true: songkhya = tokio_command_new("/bin/true");
+  dhoro child_true: songkhya = tokio_command_spawn(cmd_true);
+  dhoro bodlano child_id_ok: songkhya = 0;
+  jodi tokio_child_id(child_true) > 0 { child_id_ok = 1; }
+  total = total + 1; pass = pass + eq_num("process_child_id", child_id_ok, 1);
+  dhoro v_true: songkhya = scenario("process_true_exit", tokio_block_on(tokio_child_wait(child_true)));
+  total = total + 1; pass = pass + eq_num("process_true_exit", v_true, 0);
+  total = total + 1; pass = pass + eq_num("process_try_wait_cached", tokio_child_try_wait(child_true), 0);
+  dhoro cmd_false: songkhya = tokio_command_new("/bin/false");
+  dhoro child_false: songkhya = tokio_command_spawn(cmd_false);
+  dhoro v_false: songkhya = scenario("process_false_exit", tokio_block_on(tokio_child_wait(child_false)));
+  total = total + 1; pass = pass + eq_num("process_false_exit", v_false, 1);
+  // process: echo piped stdout
+  dhoro cmd_echo: songkhya = tokio_command_new("/bin/echo");
+  dhoro echo_arg: songkhya = tokio_command_arg(cmd_echo, "hi");
+  dhoro echo_pipe: songkhya = tokio_command_stdout_piped(cmd_echo);
+  dhoro child_echo: songkhya = tokio_command_spawn(cmd_echo);
+  dhoro echo_sum: songkhya = tokio_block_on(child_stdout_sum(child_echo));
+  dhoro echo_exit: songkhya = tokio_block_on(tokio_child_wait(child_echo));
+  dhoro v_echo5: songkhya = scenario("process_echo_stdout", echo_sum * 10 + echo_exit);
+  total = total + 1; pass = pass + eq_num("process_echo_stdout", v_echo5, 2190);
+  // process: cat piped stdin -> stdout
+  dhoro cmd_cat: songkhya = tokio_command_new("/bin/cat");
+  dhoro cat_in: songkhya = tokio_command_stdin_piped(cmd_cat);
+  dhoro cat_out: songkhya = tokio_command_stdout_piped(cmd_cat);
+  dhoro child_cat: songkhya = tokio_command_spawn(cmd_cat);
+  dhoro cat_w1: songkhya = tokio_block_on(tokio_child_write_stdin_byte(child_cat, 20));
+  dhoro cat_w2: songkhya = tokio_block_on(tokio_child_write_stdin_byte(child_cat, 22));
+  dhoro cat_close: songkhya = tokio_child_close_stdin(child_cat);
+  dhoro cat_sum: songkhya = tokio_block_on(child_stdout_sum(child_cat));
+  dhoro cat_exit: songkhya = tokio_block_on(tokio_child_wait(child_cat));
+  dhoro v_cat: songkhya = scenario("process_cat_stdin_stdout", cat_sum * 10 + cat_exit);
+  total = total + 1; pass = pass + eq_num("process_cat_stdin_stdout", v_cat, 420);
+  // process: stderr piped via sh
+  dhoro cmd_sh: songkhya = tokio_command_new("/bin/sh");
+  dhoro sh_arg1: songkhya = tokio_command_arg(cmd_sh, "-c");
+  dhoro sh_arg2: songkhya = tokio_command_arg(cmd_sh, "echo hi >&2");
+  dhoro sh_pipe: songkhya = tokio_command_stderr_piped(cmd_sh);
+  dhoro child_sh: songkhya = tokio_command_spawn(cmd_sh);
+  dhoro sh_sum: songkhya = tokio_block_on(child_stderr_sum(child_sh));
+  dhoro sh_exit: songkhya = tokio_block_on(tokio_child_wait(child_sh));
+  dhoro v_sh: songkhya = scenario("process_stderr_sum", sh_sum * 10 + sh_exit);
+  total = total + 1; pass = pass + eq_num("process_stderr_sum", v_sh, 2190);
+  // process: kill a sleeper, wait reports -SIGKILL
+  dhoro cmd_sleep: songkhya = tokio_command_new("/bin/sleep");
+  dhoro sleep_arg: songkhya = tokio_command_arg(cmd_sleep, "30");
+  dhoro child_sleep: songkhya = tokio_command_spawn(cmd_sleep);
+  total = total + 1; pass = pass + eq_num("process_try_wait_running", tokio_child_try_wait(child_sleep), -2);
+  total = total + 1; pass = pass + eq_num("process_kill_ok", tokio_child_kill(child_sleep), 1);
+  dhoro kill_code: songkhya = tokio_block_on(tokio_child_wait(child_sleep));
+  dhoro v_kill: songkhya = scenario("process_kill_signal", 0 - kill_code);
+  total = total + 1; pass = pass + eq_num("process_kill_signal", v_kill, 9);
+  total = total + 1; pass = pass + eq_num("process_kill_after_exit", tokio_child_kill(child_sleep), 0);
+  // process: spawn failure exits 127 (execve ENOENT)
+  dhoro cmd_missing: songkhya = tokio_command_new("/bin/tokio-step5-missing");
+  dhoro child_missing: songkhya = tokio_command_spawn(cmd_missing);
+  total = total + 1; pass = pass + eq_num("process_spawn_missing_exit", tokio_block_on(tokio_child_wait(child_missing)), 127);
+  // signal: SIGUSR1 + SIGTERM streams via raise
+  dhoro sig_usr1: songkhya = tokio_signal_new(TOKIO_SIGNAL_USER1);
+  dhoro bodlano sig_ok: songkhya = 0;
+  jodi sig_usr1 != 0 { sig_ok = 1; }
+  total = total + 1; pass = pass + eq_num("signal_new_ok", sig_ok, 1);
+  total = total + 1; pass = pass + eq_num("signal_try_recv_none", tokio_signal_try_recv(sig_usr1), -2);
+  dhoro sig_raise1: songkhya = tokio_signal_raise(TOKIO_SIGNAL_USER1);
+  dhoro v_sig1: songkhya = scenario("signal_user1_recv", tokio_block_on(tokio_signal_recv(sig_usr1)));
+  total = total + 1; pass = pass + eq_num("signal_user1_recv", v_sig1, 10);
+  dhoro sig_close1: songkhya = tokio_signal_close(sig_usr1);
+  dhoro sig_term: songkhya = tokio_signal_terminate_new();
+  dhoro sig_raise2: songkhya = tokio_signal_raise(TOKIO_SIGNAL_TERMINATE);
+  dhoro v_sig2: songkhya = scenario("signal_terminate_recv", tokio_block_on(tokio_signal_recv(sig_term)));
+  total = total + 1; pass = pass + eq_num("signal_terminate_recv", v_sig2, 15);
+  dhoro sig_close2: songkhya = tokio_signal_close(sig_term);
+  // ctrl_c handle creates + closes (no SIGINT sent)
+  dhoro sig_ctrl: songkhya = tokio_signal_ctrl_c_new();
+  dhoro bodlano ctrl_ok: songkhya = 0;
+  jodi sig_ctrl != 0 { ctrl_ok = tokio_signal_signo(sig_ctrl); }
+  total = total + 1; pass = pass + eq_num("signal_ctrl_c_signo", ctrl_ok, 2);
+  dhoro sig_close3: songkhya = tokio_signal_close(sig_ctrl);
+  // Step 5 aliases
+  dhoro sem_alias: songkhya = tokio_semaphore_new(3);
+  total = total + 1; pass = pass + eq_num("step5_banglish_alias", tokio_block_on(tokio_semaphore_onk_nao(sem_alias, 3)), 3);
+  dhoro sem_alias2: songkhya = tokio_semaphore_new(2);
+  total = total + 1; pass = pass + eq_num("step5_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_সেমাফোর_অনেক_নাও(sem_alias2, 2)), 2);
+  dhoro cmd_alias: songkhya = tokio_command_notun("/bin/true");
+  dhoro child_alias: songkhya = tokio_command_chalu(cmd_alias);
+  total = total + 1; pass = pass + eq_num("step5_command_alias", tokio_block_on(tokio_child_opekkha(child_alias)), 0);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);
