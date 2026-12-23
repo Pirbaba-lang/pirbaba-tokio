@@ -11,3 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 tokio = { version = "=1.55.0", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "macros", "net", "fs", "io-util", "io-std", "process", "signal", "test-util"] }
+# Step 11: Tokio UdpSocket has no set_multicast_if_v4;
+# the multicast-delivery scenario sets IP_MULTICAST_IF
+# on the fd directly, mirroring the Pirbaba side.
+libc = "0.2"

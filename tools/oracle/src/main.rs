@@ -1922,9 +1922,24 @@ fn main() {
             .unwrap();
             recv.set_multicast_loop_v4(true).unwrap();
             let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            sender
-                .set_multicast_if_v4(std::net::Ipv4Addr::new(127, 0, 0, 1))
-                .unwrap();
+            // No Tokio set_multicast_if_v4: IP_MULTICAST_IF
+            // (32) on the fd, interface 127.0.0.1.
+            {
+                use std::os::unix::io::AsRawFd;
+                let ifaddr = libc::in_addr {
+                    s_addr: u32::from_ne_bytes([127, 0, 0, 1]),
+                };
+                let rc = unsafe {
+                    libc::setsockopt(
+                        sender.as_raw_fd(),
+                        libc::IPPROTO_IP,
+                        libc::IP_MULTICAST_IF,
+                        &ifaddr as *const libc::in_addr as *const libc::c_void,
+                        std::mem::size_of::<libc::in_addr>() as libc::socklen_t,
+                    )
+                };
+                assert_eq!(rc, 0, "IP_MULTICAST_IF setsockopt");
+            }
             sender.set_multicast_loop_v4(true).unwrap();
             sender.set_multicast_ttl_v4(1).unwrap();
             sender
