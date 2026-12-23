@@ -522,6 +522,76 @@ ekshathe kaj stress_mutex_scenario(cell: songkhya, n: songkhya) -> songkhya {
   }
   ferot tokio_mutex_value(cell);
 }
+// Step 11 helpers: contention waits + multicast wait.
+ekshathe kaj mutex_rounds11(cell: songkhya, rounds: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < rounds {
+    dhoro v: songkhya = opekkha tokio_mutex_lock(cell);
+    dhoro y: songkhya = opekkha tokio_yield_now();
+    dhoro u: songkhya = tokio_mutex_unlock(cell, v + 1);
+    i = i + 1;
+  }
+  ferot i;
+}
+ekshathe kaj mutex_contention11(cell: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < 20 {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(mutex_rounds11(cell, 10)));
+    i = i + 1;
+  }
+  dhoro bodlano rounds: songkhya = 0;
+  jotokkhon tokio_mutex_value(cell) < 200 {
+    dhoro z: songkhya = opekkha tokio_sleep(1);
+    rounds = rounds + 1;
+    jodi rounds > 10000 { ferot tokio_mutex_value(cell); }
+  }
+  ferot tokio_mutex_value(cell);
+}
+ekshathe kaj sem_task11(sem: songkhya, out: songkhya) -> songkhya {
+  dhoro a: songkhya = opekkha tokio_semaphore_acquire(sem);
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  dhoro r: songkhya = tokio_semaphore_release(sem, 1);
+  ferot opekkha tokio_mpsc_send(out, 1);
+}
+ekshathe kaj sem_contention11(sem: songkhya, out: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < 50 {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(sem_task11(sem, out)));
+    i = i + 1;
+  }
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano got: songkhya = 0;
+  jotokkhon got < 50 {
+    sum = sum + opekkha tokio_mpsc_recv(out);
+    got = got + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj oneshot_sender11(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  ferot tokio_oneshot_send(cell, v);
+}
+ekshathe kaj oneshot_pingpong11(n: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro cell: songkhya = tokio_oneshot_new();
+    dhoro d: songkhya = tokio_detach(tokio_spawn(oneshot_sender11(cell, i)));
+    sum = sum + opekkha tokio_oneshot_recv(cell);
+    i = i + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj multicast_wait11(cell: songkhya) -> songkhya {
+  dhoro bodlano tries: songkhya = 0;
+  jotokkhon tries < 50 {
+    dhoro v: songkhya = tokio_udp_try_recv_from_byte(cell);
+    jodi v != -2 { ferot v; }
+    dhoro z: songkhya = opekkha tokio_sleep(10);
+    tries = tries + 1;
+  }
+  ferot -2;
+}
 ekshathe kaj child_stdout_number(child: songkhya) -> songkhya {
   dhoro bodlano n: songkhya = 0;
   jotokkhon sotto {
@@ -2164,6 +2234,90 @@ kaj mul() -> songkhya {
   dhoro v_handoff10: songkhya = scenario("wait_handoff_mpsc", tokio_block_on(stress_consume(handoff10)));
   total = total + 1; pass = pass + eq_num("wait_handoff_mpsc", v_handoff10, 125250);
   dhoro handoff10_v: songkhya = tokio_block_on_task(handoff10_prod);
+
+  // ---- Step 11: udp split halves + multicast delivery
+  // attempt + contention waits (wait-tick tuning guard) ----
+  dhoro udp_a11: songkhya = tokio_udp_bind(0);
+  dhoro udp_b11: songkhya = tokio_udp_bind(0);
+  total = total + 1; pass = pass + eq_num("udp_split_connect", tokio_block_on(tokio_udp_connect(udp_b11, 127, 0, 0, 1, tokio_udp_local_port(udp_a11))), 1);
+  dhoro udp_pair11: songkhya = tokio_udp_split(udp_b11);
+  dhoro udp_recv11: songkhya = tokio_udp_split_recv_half(udp_pair11);
+  dhoro udp_send11: songkhya = tokio_udp_split_send_half(udp_pair11);
+  total = total + 1; pass = pass + eq_num("udp_split_recv_is_read", tokio_split_is_read_half(udp_recv11), 1);
+  total = total + 1; pass = pass + eq_num("udp_split_send_is_write", tokio_split_is_write_half(udp_send11), 1);
+  total = total + 1; pass = pass + eq_num("udp_split_recv_wrong_dir", tokio_udp_send_half_try_send_byte(udp_recv11, 1), -3);
+  total = total + 1; pass = pass + eq_num("udp_split_send_wrong_dir", tokio_udp_recv_half_try_recv_byte(udp_send11), -3);
+  total = total + 1; pass = pass + eq_num("udp_split_send_byte", tokio_block_on(tokio_udp_send_half_send_byte(udp_send11, 41)), 1);
+  dhoro udp_got11: songkhya = tokio_block_on(tokio_udp_recv_from_byte(udp_a11));
+  total = total + 1; pass = pass + eq_num("udp_split_peer_got", udp_got11, 41);
+  dhoro udp_reply11: songkhya = tokio_block_on(tokio_udp_send_to_byte(udp_a11, tokio_udp_addr_packed(127, 0, 0, 1, tokio_udp_last_peer_port(udp_a11)), 42));
+  dhoro udp_back11: songkhya = tokio_block_on(tokio_udp_recv_half_recv_byte(udp_recv11));
+  dhoro v_udp_split11: songkhya = scenario("udp_split_echo", udp_got11 * 100 + udp_back11);
+  total = total + 1; pass = pass + eq_num("udp_split_echo", v_udp_split11, 4142);
+  // split buffer forms: one datagram each way via the
+  // generic split kind in the buffer layer.
+  dhoro udp_wbuf11: songkhya = tokio_io_buf_new(8);
+  dhoro udp_p1: songkhya = tokio_io_buf_push_byte(udp_wbuf11, 10);
+  dhoro udp_p2: songkhya = tokio_io_buf_push_byte(udp_wbuf11, 20);
+  dhoro udp_p3: songkhya = tokio_io_buf_push_byte(udp_wbuf11, 30);
+  dhoro udp_wn11: songkhya = tokio_block_on(tokio_io_write_all_buf(TOKIO_IO_SPLIT, udp_send11, udp_wbuf11));
+  total = total + 1; pass = pass + eq_num("udp_split_buf_write_n", udp_wn11, 3);
+  dhoro udp_rbuf11: songkhya = tokio_io_buf_new(8);
+  dhoro udp_rn11: songkhya = tokio_block_on(tokio_io_read_buf(TOKIO_IO_UDP, udp_a11, udp_rbuf11));
+  total = total + 1; pass = pass + eq_num("udp_split_buf_peer_n", udp_rn11, 3);
+  total = total + 1; pass = pass + eq_num("udp_split_buf_peer_sum", tokio_io_buf_sum(udp_rbuf11), 60);
+  dhoro udp_wbuf2_11: songkhya = tokio_io_buf_new(8);
+  dhoro udp_q1: songkhya = tokio_io_buf_push_byte(udp_wbuf2_11, 60);
+  dhoro udp_q2: songkhya = tokio_io_buf_push_byte(udp_wbuf2_11, 1);
+  dhoro udp_q3: songkhya = tokio_io_buf_push_byte(udp_wbuf2_11, 2);
+  dhoro udp_qn11: songkhya = tokio_udp_try_send_buf_to(udp_a11, tokio_udp_addr_packed(127, 0, 0, 1, tokio_udp_last_peer_port(udp_a11)), tokio_io_buf_data(udp_wbuf2_11), 3);
+  total = total + 1; pass = pass + eq_num("udp_split_buf_reply_n", udp_qn11, 3);
+  dhoro udp_rbuf2_11: songkhya = tokio_io_buf_new(8);
+  dhoro udp_rn2_11: songkhya = tokio_block_on(tokio_io_read_buf(TOKIO_IO_SPLIT, udp_recv11, udp_rbuf2_11));
+  dhoro v_udp_split_buf11: songkhya = scenario("udp_split_buf", udp_wn11 * 10000 + udp_rn2_11 * 1000 + tokio_io_buf_sum(udp_rbuf2_11));
+  total = total + 1; pass = pass + eq_num("udp_split_buf", v_udp_split_buf11, 33063);
+  total = total + 1; pass = pass + eq_num("udp_split_shutdown_unsupported", tokio_split_shutdown_write(udp_send11), -3);
+  dhoro udp_a11_c: songkhya = tokio_udp_close(udp_a11);
+  dhoro udp_b11_c: songkhya = tokio_udp_close(udp_b11);
+  // multicast delivery attempt on loopback: byte 77 if
+  // the kernel delivers, -2 after 500 ms if not; oracle
+  // attempts the same on the same runner.
+  dhoro mc_recv11: songkhya = tokio_udp_bind_any(0);
+  total = total + 1; pass = pass + eq_num("multicast_join11", tokio_udp_join_multicast_v4(mc_recv11, 239, 255, 0, 1, 127, 0, 0, 1), 1);
+  dhoro mc_loop11: songkhya = tokio_udp_set_multicast_loop_v4(mc_recv11, 1);
+  dhoro mc_send11: songkhya = tokio_udp_bind(0);
+  dhoro mc_if11: songkhya = tokio_udp_set_multicast_if_v4(mc_send11, 127, 0, 0, 1);
+  dhoro mc_sloop11: songkhya = tokio_udp_set_multicast_loop_v4(mc_send11, 1);
+  dhoro mc_ttl11: songkhya = tokio_udp_set_multicast_ttl(mc_send11, 1);
+  dhoro mc_sent11: songkhya = tokio_block_on(tokio_udp_send_to_byte(mc_send11, tokio_udp_addr_packed(239, 255, 0, 1, tokio_udp_local_port(mc_recv11)), 77));
+  total = total + 1; pass = pass + eq_num("multicast_send11", mc_sent11, 1);
+  dhoro v_mc11: songkhya = scenario("multicast_delivery", tokio_block_on(multicast_wait11(mc_recv11)));
+  dhoro bodlano mc_ok11: songkhya = 0;
+  jodi v_mc11 == 77 { mc_ok11 = 1; }
+  jodi v_mc11 == -2 { mc_ok11 = 1; }
+  total = total + 1; pass = pass + eq_num("multicast_delivery_shape", mc_ok11, 1);
+  dhoro mc_leave11: songkhya = tokio_udp_leave_multicast_v4(mc_recv11, 239, 255, 0, 1, 127, 0, 0, 1);
+  dhoro mc_recv11_c: songkhya = tokio_udp_close(mc_recv11);
+  dhoro mc_send11_c: songkhya = tokio_udp_close(mc_send11);
+  // contention waits under the tuned wait tick.
+  dhoro mx11: songkhya = tokio_mutex_new(0);
+  dhoro v_mx11: songkhya = scenario("mutex_contention_wait", tokio_block_on(mutex_contention11(mx11)));
+  total = total + 1; pass = pass + eq_num("mutex_contention_wait", v_mx11, 200);
+  dhoro sem11: songkhya = tokio_semaphore_new(2);
+  dhoro sem_out11: songkhya = tokio_mpsc_new(64);
+  dhoro v_sem11: songkhya = scenario("semaphore_contention_wait", tokio_block_on(sem_contention11(sem11, sem_out11)));
+  total = total + 1; pass = pass + eq_num("semaphore_contention_wait", v_sem11, 50);
+  dhoro v_os11: songkhya = scenario("oneshot_pingpong_wait", tokio_block_on(oneshot_pingpong11(100)));
+  total = total + 1; pass = pass + eq_num("oneshot_pingpong_wait", v_os11, 5050);
+  // Step 11 aliases
+  dhoro alias_udp11: songkhya = tokio_udp_bind(0);
+  dhoro alias_pair11: songkhya = tokio_udp_alada(alias_udp11);
+  total = total + 1; pass = pass + eq_num("step11_banglish_alias_split", tokio_split_is_read_half(tokio_udp_alada_pao(alias_pair11)) + tokio_split_is_write_half(tokio_udp_alada_pathao(alias_pair11)), 2);
+  dhoro alias_udp11_c: songkhya = tokio_udp_close(alias_udp11);
+  dhoro alias_udp11b: songkhya = tokio_udp_bind(0);
+  dhoro alias_pair11b: songkhya = টোকিও_ইউডিপি_আলাদা(alias_udp11b);
+  total = total + 1; pass = pass + eq_num("step11_bangla_alias_split", tokio_split_is_read_half(টোকিও_ইউডিপি_আলাদা_পাও(alias_pair11b)) + tokio_split_is_write_half(টোকিও_ইউডিপি_আলাদা_পাঠাও(alias_pair11b)), 2);
+  dhoro alias_udp11b_c: songkhya = tokio_udp_close(alias_udp11b);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);

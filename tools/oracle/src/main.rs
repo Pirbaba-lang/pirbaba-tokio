@@ -126,6 +126,92 @@ fn bench() {
             tn += 1;
         }
         println!("BENCH timer_sleep1 50 {} {tn}", t5.elapsed().as_millis());
+
+        // Step 11 bench widening, same workloads as
+        // examples/bench/main.prr.
+        let t6 = std::time::Instant::now();
+        let mx = Arc::new(Mutex::new(0i64));
+        let mut mx_tasks = Vec::new();
+        for _ in 0..100 {
+            let mx = mx.clone();
+            mx_tasks.push(tokio::spawn(async move {
+                for _ in 0..20 {
+                    let mut g = mx.lock().await;
+                    tokio::task::yield_now().await;
+                    *g += 1;
+                }
+            }));
+        }
+        for t in mx_tasks {
+            t.await.unwrap();
+        }
+        let mx_sum = *mx.lock().await;
+        println!(
+            "BENCH mutex_contention 2000 {} {mx_sum}",
+            t6.elapsed().as_millis()
+        );
+
+        let t7 = std::time::Instant::now();
+        let sem = Arc::new(Semaphore::new(4));
+        let (tx7, mut rx7) = mpsc::channel::<i64>(256);
+        for _ in 0..200 {
+            let sem = sem.clone();
+            let tx7 = tx7.clone();
+            tokio::spawn(async move {
+                let _permit = sem.acquire().await.unwrap();
+                tokio::task::yield_now().await;
+                drop(_permit);
+                tx7.send(1).await.unwrap();
+            });
+        }
+        drop(tx7);
+        let mut sem_sum = 0i64;
+        while let Some(v) = rx7.recv().await {
+            sem_sum += v;
+        }
+        println!(
+            "BENCH semaphore_contention 200 {} {sem_sum}",
+            t7.elapsed().as_millis()
+        );
+
+        let udp_server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let udp_port = udp_server.local_addr().unwrap().port();
+        let udp_srv = tokio::spawn(async move {
+            let mut buf = [0u8; 1];
+            for _ in 0..300 {
+                let (_, peer) = udp_server.recv_from(&mut buf).await.unwrap();
+                udp_server.send_to(&[buf[0] + 1], peer).await.unwrap();
+            }
+        });
+        let udp_client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let t8 = std::time::Instant::now();
+        let mut udp_sum = 0i64;
+        let mut rbuf1 = [0u8; 1];
+        for i in 0..300i64 {
+            udp_client
+                .send_to(&[(i % 200) as u8], ("127.0.0.1", udp_port))
+                .await
+                .unwrap();
+            udp_client.recv_from(&mut rbuf1).await.unwrap();
+            udp_sum += rbuf1[0] as i64;
+        }
+        udp_srv.await.unwrap();
+        println!("BENCH udp_echo 300 {} {udp_sum}", t8.elapsed().as_millis());
+
+        let t9 = std::time::Instant::now();
+        let mut os_sum = 0i64;
+        for i in 1..=2000i64 {
+            let (tx9, rx9) = oneshot::channel::<i64>();
+            tokio::spawn(async move {
+                tokio::task::yield_now().await;
+                let _ = tx9.send(i);
+            });
+            os_sum += rx9.await.unwrap();
+        }
+        println!(
+            "BENCH oneshot_pingpong 2000 {} {os_sum}",
+            t9.elapsed().as_millis()
+        );
     });
 }
 
@@ -1787,6 +1873,123 @@ fn main() {
             }
             prod.await.unwrap();
             scenario("wait_handoff_mpsc", sum);
+        }
+        // Step 11: udp split echo. Tokio UdpSocket has no
+        // split() (checked 1.55.0 udp.rs); Arc sharing is
+        // the upstream shape, values mirror the Pirbaba
+        // direction-cell halves.
+        {
+            let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let b = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+            b.connect(a.local_addr().unwrap()).await.unwrap();
+            let send_half = b.clone();
+            let recv_half = b.clone();
+            send_half.send(&[41]).await.unwrap();
+            let mut buf = [0u8; 1];
+            let (_, peer) = a.recv_from(&mut buf).await.unwrap();
+            let got = buf[0] as i64;
+            a.send_to(&[42], peer).await.unwrap();
+            let mut rbuf = [0u8; 1];
+            recv_half.recv(&mut rbuf).await.unwrap();
+            scenario("udp_split_echo", got * 100 + rbuf[0] as i64);
+        }
+        // udp split buf: one datagram each way
+        {
+            let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let b = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+            b.connect(a.local_addr().unwrap()).await.unwrap();
+            let send_half = b.clone();
+            let recv_half = b.clone();
+            let wn = send_half.send(&[10, 20, 30]).await.unwrap() as i64;
+            let mut buf = [0u8; 8];
+            let (_, peer) = a.recv_from(&mut buf).await.unwrap();
+            a.send_to(&[60, 1, 2], peer).await.unwrap();
+            let mut rbuf = [0u8; 8];
+            let rn = recv_half.recv(&mut rbuf).await.unwrap() as i64;
+            let sum: i64 = rbuf[..rn as usize].iter().map(|x| *x as i64).sum();
+            scenario("udp_split_buf", wn * 10000 + rn * 1000 + sum);
+        }
+        // multicast delivery attempt on loopback: byte
+        // 77 if the kernel delivers, -2 on 500 ms timeout
+        // (same attempt as the Pirbaba side).
+        {
+            let recv = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+            let port = recv.local_addr().unwrap().port();
+            recv.join_multicast_v4(
+                std::net::Ipv4Addr::new(239, 255, 0, 1),
+                std::net::Ipv4Addr::new(127, 0, 0, 1),
+            )
+            .unwrap();
+            recv.set_multicast_loop_v4(true).unwrap();
+            let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            sender
+                .set_multicast_if_v4(std::net::Ipv4Addr::new(127, 0, 0, 1))
+                .unwrap();
+            sender.set_multicast_loop_v4(true).unwrap();
+            sender.set_multicast_ttl_v4(1).unwrap();
+            sender
+                .send_to(&[77], (std::net::Ipv4Addr::new(239, 255, 0, 1), port))
+                .await
+                .unwrap();
+            let mut buf = [0u8; 1];
+            let v = match timeout(Duration::from_millis(500), recv.recv_from(&mut buf)).await {
+                Ok(Ok(_)) => buf[0] as i64,
+                _ => -2,
+            };
+            scenario("multicast_delivery", v);
+        }
+        // mutex contention wait (20 tasks x 10, yield held)
+        {
+            let mx = Arc::new(Mutex::new(0i64));
+            let mut handles = Vec::new();
+            for _ in 0..20 {
+                let mx = mx.clone();
+                handles.push(tokio::spawn(async move {
+                    for _ in 0..10 {
+                        let mut g = mx.lock().await;
+                        tokio::task::yield_now().await;
+                        *g += 1;
+                    }
+                }));
+            }
+            for h in handles {
+                h.await.unwrap();
+            }
+            scenario("mutex_contention_wait", *mx.lock().await);
+        }
+        // semaphore contention wait (50 tasks, 2 permits)
+        {
+            let sem = Arc::new(Semaphore::new(2));
+            let (tx, mut rx) = mpsc::channel::<i64>(64);
+            for _ in 0..50 {
+                let sem = sem.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let _permit = sem.acquire().await.unwrap();
+                    tokio::task::yield_now().await;
+                    drop(_permit);
+                    tx.send(1).await.unwrap();
+                });
+            }
+            drop(tx);
+            let mut sum = 0i64;
+            while let Some(v) = rx.recv().await {
+                sum += v;
+            }
+            scenario("semaphore_contention_wait", sum);
+        }
+        // oneshot ping-pong wait (100 rounds)
+        {
+            let mut sum = 0i64;
+            for i in 1..=100i64 {
+                let (tx, rx) = oneshot::channel::<i64>();
+                tokio::spawn(async move {
+                    tokio::task::yield_now().await;
+                    let _ = tx.send(i);
+                });
+                sum += rx.await.unwrap();
+            }
+            scenario("oneshot_pingpong_wait", sum);
         }
     });
 }

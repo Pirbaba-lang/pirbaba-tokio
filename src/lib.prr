@@ -1,5 +1,5 @@
 // pirbaba-tokio — a Pirbaba copy/dogfood of tokio-rs/tokio
-// (async runtime), Steps 1-10 core+sync+time+io+process+signal+udp-options/dir-all/bench/perf (0.10.0). Independent
+// (async runtime), Steps 1-11 core+sync+time+io+process+signal+udp-options/dir-all/bench/perf/wait-tuning/udp-split (0.11.0). Independent
 // reimplementation for Pirbaba dogfooding; no Rust source
 // copied, not affiliated with the Tokio project. Upstream
 // reference: tokio 1.55.0 @ 5fb19a83 (MIT, Copyright (c)
@@ -30,10 +30,11 @@
 // Waiting is cooperative: there is no user-visible
 // poll/waker API in Pirbaba 0.13.1 (TK2), so a waiting
 // task re-checks its cell after each tk_wait_tick —
-// Step 10 adaptive: bounded yield/sleep(0) spin inside
-// a 1 ms wall budget, then 1 ms poll-sleep (a pure
-// yield loop can starve the very task being waited
-// on). Neither parks like Tokio. Observable results
+// Step 11 tuned adaptive: 2 yields + 2 sleep(0), then
+// 1 ms poll-sleep (a pure yield loop can starve the
+// very task being waited on, and a long spin thrashes
+// under many-waiter contention). Neither parks like
+// Tokio. Observable results
 // match; wakeup cost does not. Buffer io is bulk
 // single-syscall per chunk for fd kinds (Step 10).
 //
@@ -319,39 +320,40 @@ kaj tokio_elapsed_ms(since_ms: songkhya) -> songkhya {
   jodi now < since_ms { ferot 0; }
   ferot now - since_ms;
 }
-// Adaptive wait tick (Step 10, TK2 mitigation): a wait
-// loop calls this instead of a bare ghumo(1). Spin state
-// is caller-held (start_ms * 1000 + count, 0 = fresh):
-// first 4 ticks yield, then sleep(0) spins, all inside a
-// 1 ms wall budget; after that every tick is the old
-// ghumo(1) poll-sleep. Why bounded: a pure yield loop
-// hung Step 1 CI (51269688840) — a yielding waiter can
-// starve the task it waits on — so spinning is capped
-// by count AND wall time, and the sleep phase still
-// guarantees the executor advances. If sleep(0) rotates
-// the ready queue, short waits (mpsc handoff, TCP echo)
-// complete in the spin phase with no 1 ms quantum; if
-// it starves like yield, the waste is bounded (~36
-// spins inside 1 ms) and behaviour falls back to the
-// Step 1-9 poll-sleep. Fast paths are untouched: every
-// wait checks its cell before the first tick, so a
-// ready value never waits at all.
+// Adaptive wait tick (Step 10, tuned Step 11, TK2
+// mitigation): a wait loop calls this instead of a bare
+// ghumo(1). Spin state is caller-held (a tick count,
+// 0 = fresh): first 2 ticks yield, next 2 sleep(0),
+// after that every tick is the old ghumo(1) poll-sleep.
+// Why so short: Step 10 spun up to 36 ticks inside a
+// 1 ms wall budget and spawn_yield regressed 96 -> 199
+// ms — with ~2,000 blocked mpsc senders, each spinning
+// waiter rotates the ready queue past the receiver and
+// the few senders that could refill, and every tick
+// also paid a clock_gettime + buffer alloc for the wall
+// check. A pair handoff (mpsc producer/consumer, TCP
+// echo peers) needs only a yield or two to rotate to
+// the peer; beyond that, sleeping waiters leave the
+// ready queue so the tasks that can make progress run.
+// Bounded spin also keeps the Step 1 yield-starvation
+// hang (51269688840) impossible: after 4 ticks the
+// waiter sleeps and the executor advances. Count wraps
+// at 1000, so a wait longer than ~1 s re-spins briefly
+// (harmless; the condition is re-checked first anyway).
+// Fast paths are untouched: every wait checks its cell
+// before the first tick, so a ready value never waits.
 ekshathe kaj tk_wait_tick(spin: songkhya) -> songkhya {
-  dhoro bodlano start: songkhya = spin / 1000;
   dhoro count: songkhya = spin % 1000;
-  jodi spin == 0 { start = tokio_instant_now_ms(); }
-  jodi count < 36 {
-    jodi tokio_instant_now_ms() - start < 1 {
-      jodi count < 4 {
-        dhoro zy: songkhya = opekkha chharo();
-        ferot start * 1000 + count + 1;
-      }
-      dhoro z: songkhya = opekkha ghumo(0);
-      ferot start * 1000 + count + 1;
-    }
+  jodi count < 2 {
+    dhoro zy: songkhya = opekkha chharo();
+    ferot spin + 1;
+  }
+  jodi count < 4 {
+    dhoro z: songkhya = opekkha ghumo(0);
+    ferot spin + 1;
   }
   dhoro z2: songkhya = opekkha ghumo(1);
-  ferot start * 1000 + count + 1;
+  ferot spin + 1;
 }
 
 // ============================================================
@@ -2390,6 +2392,11 @@ ekshathe kaj tokio_semaphore_acquire_many(cell: songkhya, n: songkhya) -> songkh
 // syscalls, not recv/send (pipes reject send, ENOTSOCK).
 sthir TOKIO_IO_FD: songkhya = 4;
 sthir TOKIO_IO_UNIX: songkhya = 5;
+// Step 11: 7 = UdpSocket cell (connected send/recv in
+// the byte/buffer layers; datagram semantics — a bulk
+// read truncates the datagram to the buffer, a bulk
+// write is one datagram).
+sthir TOKIO_IO_UDP: songkhya = 7;
 kaj tokio_io_fd_cell(fd: songkhya) -> songkhya {
   dhoro cell: songkhya = tk_buf(1);
   dhoro a: songkhya = tk_wset(cell, 0, fd);
@@ -2484,12 +2491,14 @@ kaj tk_io5_try_read_byte(kind: songkhya, cell: songkhya) -> songkhya {
   jodi kind == TOKIO_IO_TCP { ferot tokio_tcp_try_read_byte(cell); }
   jodi kind == TOKIO_IO_FS { ferot tk_fs_try_read_byte(cell); }
   jodi kind == TOKIO_IO_DUPLEX { ferot tokio_duplex_try_read_byte(cell); }
+  jodi kind == TOKIO_IO_UDP { ferot tokio_udp_try_recv_byte(cell); }
   ferot tokio_io_fd_try_read_byte(cell);
 }
 kaj tk_io5_try_write_byte(kind: songkhya, cell: songkhya, b: songkhya) -> songkhya {
   jodi kind == TOKIO_IO_TCP { ferot tokio_tcp_try_write_byte(cell, b); }
   jodi kind == TOKIO_IO_FS { ferot tk_fs_try_write_byte(cell, b); }
   jodi kind == TOKIO_IO_DUPLEX { ferot tokio_duplex_try_write_byte(cell, b); }
+  jodi kind == TOKIO_IO_UDP { ferot tokio_udp_try_send_byte(cell, b); }
   ferot tokio_io_fd_try_write_byte(cell, b);
 }
 ekshathe kaj tk_io5_read_byte(kind: songkhya, cell: songkhya) -> songkhya {
@@ -2515,6 +2524,9 @@ kaj tk_io5_shutdown_write(kind: songkhya, cell: songkhya) -> songkhya {
   jodi kind == TOKIO_IO_TCP { ferot tokio_tcp_shutdown_write(cell); }
   jodi kind == TOKIO_IO_UNIX { ferot tk_sys6(48, tk_w(cell, 0), 1, 0, 0, 0, 0); }
   jodi kind == TOKIO_IO_FD { ferot tokio_io_fd_close(cell); }
+  // UDP has no shutdown-write in Tokio's SendHalf
+  // shape; -3 unsupported, not a silent no-op.
+  jodi kind == TOKIO_IO_UDP { ferot -3; }
   ferot 0;
 }
 ekshathe kaj tk_io5_copy_dir(kind_pair: songkhya, src: songkhya, dst: songkhya) -> songkhya {
@@ -3223,6 +3235,9 @@ kaj tokio_io_buf_sum(buf: songkhya) -> songkhya {
   }
   ferot sum;
 }
+// Raw data pointer (for try_ buffer forms that take a
+// bare buffer, e.g. tokio_udp_try_send_buf_to).
+kaj tokio_io_buf_data(buf: songkhya) -> songkhya { ferot tk_w(buf, 2); }
 kaj tokio_io_buf_set_target(buf: songkhya, n: songkhya) -> songkhya {
   ferot tk_wset(buf, 3, n);
 }
@@ -3357,6 +3372,7 @@ kaj tk_io_bulk_try_read(kind: songkhya, cell: songkhya, buf: songkhya, max_n: so
   dhoro bodlano nr: songkhya = 0;
   jodi kind == TOKIO_IO_TCP { nr = 45; }
   jodi kind == TOKIO_IO_UNIX { nr = 45; }
+  jodi kind == TOKIO_IO_UDP { nr = 45; }
   dhoro dst: songkhya = tk_w(buf, 2) + tk_w(buf, 1);
   dhoro bodlano got: songkhya = tk_sys6(nr, tk_w(cell, 0), dst, want, 0, 0, 0);
   jotokkhon got == -4 { got = tk_sys6(nr, tk_w(cell, 0), dst, want, 0, 0, 0); }
@@ -3393,6 +3409,7 @@ kaj tk_io_bulk_try_write_at(kind: songkhya, cell: songkhya, buf: songkhya, off: 
   dhoro bodlano flags: songkhya = 0;
   jodi kind == TOKIO_IO_TCP { nr = 44; flags = 16384; }
   jodi kind == TOKIO_IO_UNIX { nr = 44; flags = 16384; }
+  jodi kind == TOKIO_IO_UDP { nr = 44; flags = 16384; }
   dhoro src: songkhya = tk_w(buf, 2) + off;
   dhoro bodlano sent: songkhya = tk_sys6(nr, tk_w(cell, 0), src, want, flags, 0, 0);
   jotokkhon sent == -4 { sent = tk_sys6(nr, tk_w(cell, 0), src, want, flags, 0, 0); }
@@ -5681,4 +5698,88 @@ kaj tokio_command_gid_bosao(cell: songkhya, gid: songkhya) -> songkhya {
 }
 কাজ টোকিও_কমান্ড_জিআইডি_বসাও(cell: সংখ্যা, gid: সংখ্যা) -> সংখ্যা {
   ফেরত tokio_command_gid(cell, gid);
+}
+
+// ============================================================
+// Step 11 (0.11.0): wait-tick contention tuning (above),
+// bench widening (examples/bench + oracle bench mode),
+// UdpSocket split halves.
+// Trimmed, honestly: Tokio 1.55 UdpSocket has no
+// split() at all (checked upstream udp.rs — Arc
+// sharing is the upstream shape), so these halves are
+// a documented extension aligning UDP with the
+// tcp/unix/duplex split shape, oracle-checked for
+// echo values via Arc<UdpSocket>. Halves are
+// direction-tagged cells over the same socket (kind
+// TOKIO_IO_UDP in the split/buffer layers), not owned
+// types; closing a half does not refcount/close the
+// fd (TK13, same as tcp/unix/duplex halves); send
+// half is connected send only (send_to stays on the
+// whole socket);
+// buffer forms keep datagram semantics (one bulk read
+// = one datagram, truncated to the buffer; one bulk
+// write = one datagram; an empty datagram bulk-reads
+// as 0, indistinguishable from the buffer layer's EOF
+// code — byte form keeps its -3 empty code).
+// ============================================================
+
+// ---- net::UdpSocket split halves (extension, above) ----
+// pair cell: 0 recv half, 1 send half (read/write half
+// accessors below plus the generic tokio_split_* forms).
+kaj tokio_udp_split(cell: songkhya) -> songkhya {
+  ferot tokio_io_split(TOKIO_IO_UDP, cell);
+}
+kaj tokio_udp_split_recv_half(pair: songkhya) -> songkhya {
+  ferot tk_w(pair, 0);
+}
+kaj tokio_udp_split_send_half(pair: songkhya) -> songkhya {
+  ferot tk_w(pair, 1);
+}
+// RecvHalf byte recv (sender recorded on the socket
+// cell, last_peer_*); wrong half yields -3.
+ekshathe kaj tokio_udp_recv_half_recv_byte(half: songkhya) -> songkhya {
+  ferot opekkha tokio_split_read_byte(half);
+}
+kaj tokio_udp_recv_half_try_recv_byte(half: songkhya) -> songkhya {
+  ferot tokio_split_try_read_byte(half);
+}
+// SendHalf connected byte send; wrong half yields -3.
+ekshathe kaj tokio_udp_send_half_send_byte(half: songkhya, b: songkhya) -> songkhya {
+  ferot opekkha tokio_split_write_byte(half, b);
+}
+kaj tokio_udp_send_half_try_send_byte(half: songkhya, b: songkhya) -> songkhya {
+  ferot tokio_split_try_write_byte(half, b);
+}
+
+// ---- Step 11 Banglish aliases (1:1:1, main ops) ----
+kaj tokio_udp_alada(cell: songkhya) -> songkhya {
+  ferot tokio_udp_split(cell);
+}
+kaj tokio_udp_alada_pao(pair: songkhya) -> songkhya {
+  ferot tokio_udp_split_recv_half(pair);
+}
+kaj tokio_udp_alada_pathao(pair: songkhya) -> songkhya {
+  ferot tokio_udp_split_send_half(pair);
+}
+ekshathe kaj tokio_udp_pao_ordhek_bait(half: songkhya) -> songkhya {
+  ferot opekkha tokio_udp_recv_half_recv_byte(half);
+}
+ekshathe kaj tokio_udp_pathao_ordhek_bait(half: songkhya, b: songkhya) -> songkhya {
+  ferot opekkha tokio_udp_send_half_send_byte(half, b);
+}
+// ---- Step 11 Bangla aliases (1:1:1, main ops) ----
+কাজ টোকিও_ইউডিপি_আলাদা(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_split(cell);
+}
+কাজ টোকিও_ইউডিপি_আলাদা_পাও(pair: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_split_recv_half(pair);
+}
+কাজ টোকিও_ইউডিপি_আলাদা_পাঠাও(pair: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_udp_split_send_half(pair);
+}
+একসাথে কাজ টোকিও_ইউডিপি_পাও_অর্ধেক_বাইট(half: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_udp_recv_half_recv_byte(half);
+}
+একসাথে কাজ টোকিও_ইউডিপি_পাঠাও_অর্ধেক_বাইট(half: সংখ্যা, b: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_udp_send_half_send_byte(half, b);
 }

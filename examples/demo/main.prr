@@ -231,6 +231,17 @@ kaj mul() -> songkhya {
   dhoro cmd9_pipe: songkhya = tokio_command_stdout_piped(cmd9);
   dhoro child9: songkhya = tokio_command_spawn(cmd9);
   dhoro envrm_v: songkhya = tokio_block_on(echo_sum(child9));
+  // Step 11: UdpSocket split halves echo.
+  dhoro udp_a11: songkhya = tokio_udp_bind(0);
+  dhoro udp_b11: songkhya = tokio_udp_bind(0);
+  dhoro udp_conn11: songkhya = tokio_block_on(tokio_udp_connect(udp_b11, 127, 0, 0, 1, tokio_udp_local_port(udp_a11)));
+  dhoro udp_pair11: songkhya = tokio_udp_split(udp_b11);
+  dhoro udp_sent11: songkhya = tokio_block_on(tokio_udp_send_half_send_byte(tokio_udp_split_send_half(udp_pair11), 41));
+  dhoro udp_got11: songkhya = tokio_block_on(tokio_udp_recv_from_byte(udp_a11));
+  dhoro udp_reply11: songkhya = tokio_block_on(tokio_udp_send_to_byte(udp_a11, tokio_udp_addr_packed(127, 0, 0, 1, tokio_udp_last_peer_port(udp_a11)), udp_got11 + 1));
+  dhoro udpsplit_v: songkhya = tokio_block_on(tokio_udp_recv_half_recv_byte(tokio_udp_split_recv_half(udp_pair11)));
+  dhoro udp_a11_c: songkhya = tokio_udp_close(udp_a11);
+  dhoro udp_b11_c: songkhya = tokio_udp_close(udp_b11);
   dhoro child9_exit: songkhya = tokio_block_on(tokio_child_wait(child9));
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
@@ -280,6 +291,8 @@ kaj mul() -> songkhya {
   dhoro au: songkhya = songkhya_chhapao(dirall_v);
   dhoro av: songkhya = chhapao(" envrm=");
   dhoro aw: songkhya = songkhya_chhapao(envrm_v);
+  dhoro ax: songkhya = chhapao(" udpsplit=");
+  dhoro ay: songkhya = songkhya_chhapao(udpsplit_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

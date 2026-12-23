@@ -131,6 +131,86 @@ ekshathe kaj bench_timer(n: songkhya) -> songkhya {
   }
   ferot i;
 }
+// Step 11 bench widening: sync contention, UDP echo,
+// oneshot ping-pong. Same workloads/checksums as the
+// oracle bench mode.
+ekshathe kaj bench_mutex_task(cell: songkhya, rounds: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < rounds {
+    dhoro v: songkhya = opekkha tokio_mutex_lock(cell);
+    dhoro y: songkhya = opekkha tokio_yield_now();
+    dhoro u: songkhya = tokio_mutex_unlock(cell, v + 1);
+    i = i + 1;
+  }
+  ferot i;
+}
+ekshathe kaj bench_mutex_contention(cell: songkhya, tasks: songkhya, rounds: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < tasks {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(bench_mutex_task(cell, rounds)));
+    i = i + 1;
+  }
+  jotokkhon tokio_mutex_value(cell) < tasks * rounds {
+    dhoro z: songkhya = opekkha tokio_sleep(1);
+  }
+  ferot tokio_mutex_value(cell);
+}
+ekshathe kaj bench_sem_task(sem: songkhya, out: songkhya) -> songkhya {
+  dhoro a: songkhya = opekkha tokio_semaphore_acquire(sem);
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  dhoro r: songkhya = tokio_semaphore_release(sem, 1);
+  ferot opekkha tokio_mpsc_send(out, 1);
+}
+ekshathe kaj bench_sem_contention(sem: songkhya, out: songkhya, tasks: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < tasks {
+    dhoro d: songkhya = tokio_detach(tokio_spawn(bench_sem_task(sem, out)));
+    i = i + 1;
+  }
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano got: songkhya = 0;
+  jotokkhon got < tasks {
+    sum = sum + opekkha tokio_mpsc_recv(out);
+    got = got + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj bench_udp_echo_server(cell: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro v: songkhya = opekkha tokio_udp_recv_from_byte(cell);
+    dhoro peer: songkhya = tokio_udp_addr_packed(127, 0, 0, 1, tokio_udp_last_peer_port(cell));
+    dhoro w: songkhya = opekkha tokio_udp_send_to_byte(cell, peer, v + 1);
+    i = i + 1;
+  }
+  ferot i;
+}
+ekshathe kaj bench_udp_echo_client(cell: songkhya, port: songkhya, n: songkhya) -> songkhya {
+  dhoro peer: songkhya = tokio_udp_addr_packed(127, 0, 0, 1, port);
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro w: songkhya = opekkha tokio_udp_send_to_byte(cell, peer, i % 200);
+    sum = sum + opekkha tokio_udp_recv_from_byte(cell);
+    i = i + 1;
+  }
+  ferot sum;
+}
+ekshathe kaj bench_oneshot_sender(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  ferot tokio_oneshot_send(cell, v);
+}
+ekshathe kaj bench_oneshot_pingpong(n: songkhya) -> songkhya {
+  dhoro bodlano sum: songkhya = 0;
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= n {
+    dhoro cell: songkhya = tokio_oneshot_new();
+    dhoro d: songkhya = tokio_detach(tokio_spawn(bench_oneshot_sender(cell, i)));
+    sum = sum + opekkha tokio_oneshot_recv(cell);
+    i = i + 1;
+  }
+  ferot sum;
+}
 
 kaj mul() -> songkhya {
   dhoro t0: songkhya = tokio_instant_now_ms();
@@ -168,5 +248,30 @@ kaj mul() -> songkhya {
   dhoro t5: songkhya = tokio_instant_now_ms();
   dhoro timer_n: songkhya = tokio_block_on(bench_timer(50));
   dhoro l6: songkhya = bench_line("timer_sleep1", 50, tokio_elapsed_ms(t5), timer_n);
+
+  dhoro t6: songkhya = tokio_instant_now_ms();
+  dhoro mx_cell: songkhya = tokio_mutex_new(0);
+  dhoro mx_sum: songkhya = tokio_block_on(bench_mutex_contention(mx_cell, 100, 20));
+  dhoro l7: songkhya = bench_line("mutex_contention", 2000, tokio_elapsed_ms(t6), mx_sum);
+
+  dhoro t7: songkhya = tokio_instant_now_ms();
+  dhoro sem_cell: songkhya = tokio_semaphore_new(4);
+  dhoro sem_out: songkhya = tokio_mpsc_new(256);
+  dhoro sem_sum: songkhya = tokio_block_on(bench_sem_contention(sem_cell, sem_out, 200));
+  dhoro l8: songkhya = bench_line("semaphore_contention", 200, tokio_elapsed_ms(t7), sem_sum);
+
+  dhoro udp_server: songkhya = tokio_udp_bind(0);
+  dhoro udp_srv: KajDol<songkhya> = tokio_spawn(bench_udp_echo_server(udp_server, 300));
+  dhoro udp_client: songkhya = tokio_udp_bind(0);
+  dhoro t8: songkhya = tokio_instant_now_ms();
+  dhoro udp_sum: songkhya = tokio_block_on(bench_udp_echo_client(udp_client, tokio_udp_local_port(udp_server), 300));
+  dhoro udp_srv_v: songkhya = tokio_block_on_task(udp_srv);
+  dhoro l9: songkhya = bench_line("udp_echo", 300, tokio_elapsed_ms(t8), udp_sum);
+  dhoro udp_c1: songkhya = tokio_udp_close(udp_server);
+  dhoro udp_c2: songkhya = tokio_udp_close(udp_client);
+
+  dhoro t9: songkhya = tokio_instant_now_ms();
+  dhoro os_sum: songkhya = tokio_block_on(bench_oneshot_pingpong(2000));
+  dhoro l10: songkhya = bench_line("oneshot_pingpong", 2000, tokio_elapsed_ms(t9), os_sum);
   ferot 0;
 }

@@ -106,6 +106,11 @@ kaj mul() -> songkhya {
   dhoro child9_exit: songkhya = tokio_block_on(tokio_child_wait(child9));
   dhoro bodlano uidok_v: songkhya = 0;
   jodi child9_exit == 0 { uidok_v = 1; }
+  // Step 11: UdpSocket split halves shape.
+  dhoro udp11: songkhya = tokio_udp_bind(0);
+  dhoro udp_pair11: songkhya = tokio_udp_split(udp11);
+  dhoro udpsplit_v: songkhya = tokio_split_is_read_half(tokio_udp_split_recv_half(udp_pair11)) + tokio_split_is_write_half(tokio_udp_split_send_half(udp_pair11));
+  dhoro udp11_c: songkhya = tokio_udp_close(udp11);
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -147,6 +152,8 @@ kaj mul() -> songkhya {
   dhoro am: songkhya = songkhya_chhapao(udpttl_v);
   dhoro an: songkhya = chhapao(" uidok=");
   dhoro ao: songkhya = songkhya_chhapao(uidok_v);
+  dhoro ap: songkhya = chhapao(" udpsplit=");
+  dhoro aq: songkhya = songkhya_chhapao(udpsplit_v);
   dhoro o: songkhya = chhapao_line("");
   ferot 0;
 }
