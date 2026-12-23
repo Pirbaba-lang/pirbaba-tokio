@@ -1130,12 +1130,14 @@ ekshathe kaj tokio_tcp_accept(cell: songkhya) -> songkhya {
   ferot -1;
 }
 // Blocking connect, then nonblock (TK7): localhost-fast,
-// but a dead remote would stall the executor.
-ekshathe kaj tokio_tcp_connect(a: songkhya, b: songkhya, c: songkhya, d: songkhya, port: songkhya) -> songkhya {
+// but a dead remote would stall the executor. Packed IPv4
+// (a*2^24+b*2^16+c*2^8+d): a 5-param async fn is the
+// suspected TK8 trigger, so the async core takes 2.
+ekshathe kaj tokio_tcp_connect_packed(ip: songkhya, port: songkhya) -> songkhya {
   dhoro zy: songkhya = opekkha chharo();
   dhoro fd: songkhya = tk_sys6(41, 2, 1, 0, 0, 0, 0);
   jodi fd < 0 { ferot 0; }
-  dhoro addr: songkhya = tk_sockaddr(port, a, b, c, d);
+  dhoro addr: songkhya = tk_sockaddr(port, ip / 16777216, (ip / 65536) % 256, (ip / 256) % 256, ip % 256);
   jodi tk_sys6(42, fd, addr, 16, 0, 0, 0) != 0 {
     dhoro c0: songkhya = tk_fd_close(fd);
     ferot 0;
@@ -1144,6 +1146,9 @@ ekshathe kaj tokio_tcp_connect(a: songkhya, b: songkhya, c: songkhya, d: songkhy
   dhoro stream: songkhya = tk_buf(1);
   dhoro z: songkhya = tk_wset(stream, 0, fd);
   ferot stream;
+}
+kaj tokio_tcp_connect(a: songkhya, b: songkhya, c: songkhya, d: songkhya, port: songkhya) -> Bhabishyat<songkhya> {
+  ferot tokio_tcp_connect_packed(a * 16777216 + b * 65536 + c * 256 + d, port);
 }
 kaj tokio_tcp_stream_close(cell: songkhya) -> songkhya {
   dhoro r: songkhya = tk_fd_close(tk_w(cell, 0));
@@ -1282,8 +1287,8 @@ kaj tokio_tcp_badhho(port: songkhya) -> songkhya { ferot tokio_tcp_bind(port); }
 ekshathe kaj tokio_tcp_grohon(cell: songkhya) -> songkhya {
   ferot opekkha tokio_tcp_accept(cell);
 }
-ekshathe kaj tokio_tcp_jog(a: songkhya, b: songkhya, c: songkhya, d: songkhya, port: songkhya) -> songkhya {
-  ferot opekkha tokio_tcp_connect(a, b, c, d, port);
+kaj tokio_tcp_jog(a: songkhya, b: songkhya, c: songkhya, d: songkhya, port: songkhya) -> Bhabishyat<songkhya> {
+  ferot tokio_tcp_connect(a, b, c, d, port);
 }
 ekshathe kaj tokio_tcp_bait_poro(cell: songkhya) -> songkhya {
   ferot opekkha tokio_tcp_read_byte(cell);

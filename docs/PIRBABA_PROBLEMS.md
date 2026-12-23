@@ -268,3 +268,14 @@ out of async fns into sync helpers, `byte` param
 renamed. Ask: document the limit, name the offending
 fn in the diagnostic, raise/remove the cap so 1:1:1
 async aliases fit.
+
+Update 2: 61 async fns + no onirapod in async still
+failed identically (CI run 51272960410). Remaining
+novel form in Step 3: the only async fns with more
+than 3 params were tokio_tcp_connect / tokio_tcp_jog
+(5 params; LANGUAGE.md says async <= 6 scalar params).
+Suspect the real async param cap is lower (fn-value
+cap is 3). Workaround: async core takes packed IPv4
++ port (2 params), 5-arg form is a sync wrapper
+returning the future. Creator ask: state the true
+async param cap in LANGUAGE.md / diagnostic.
