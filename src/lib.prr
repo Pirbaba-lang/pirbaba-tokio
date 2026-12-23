@@ -3541,7 +3541,7 @@ kaj tokio_fs_canonicalize(path: &lekha, buf: songkhya) -> songkhya {
   jodi fd < 0 { ferot -1; }
   dhoro proc: songkhya = tk_buf(4);
   dhoro bodlano i: songkhya = 0;
-  dhoro prefix: songkhya = 0;
+  dhoro bodlano prefix: songkhya = 0;
   onirapod { prefix = lekha_thikana("/proc/self/fd/"); }
   jotokkhon i < 14 {
     dhoro s: songkhya = tk_byte_set(proc, i, tk_byte_at(prefix, i));
