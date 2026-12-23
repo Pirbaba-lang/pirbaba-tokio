@@ -1105,5 +1105,157 @@ fn main() {
             let _ = tokio::fs::remove_file("tokio-step6-link.txt").await;
             let _ = tokio::fs::remove_file("tokio-step6-target.txt").await;
         }
+        // ---- Step 7 scenarios ----
+        // fs_open_options_append_offset (Tokio OpenOptions
+        // for open/append; std FileExt for offset io —
+        // Tokio fs has no read_at/write_at)
+        {
+            use std::os::unix::fs::FileExt;
+            let _ = tokio::fs::remove_file("tokio-step7.txt").await;
+            let mut f = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open("tokio-step7.txt")
+                .await
+                .unwrap();
+            f.write_all(&[20u8, 22]).await.unwrap();
+            drop(f);
+            let mut f = tokio::fs::OpenOptions::new()
+                .append(true)
+                .open("tokio-step7.txt")
+                .await
+                .unwrap();
+            f.write_all(&[5u8]).await.unwrap();
+            let append_size = f.metadata().await.unwrap().len() as i64;
+            drop(f);
+            let f = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("tokio-step7.txt")
+                .unwrap();
+            let mut one = [0u8; 1];
+            f.read_exact_at(&mut one, 1).unwrap();
+            assert_eq!(one[0], 22);
+            f.write_all_at(&[10u8], 0).unwrap();
+            let mut buf = [0u8; 8];
+            let n = f.read_at(&mut buf, 0).unwrap();
+            assert_eq!(n, 3);
+            let sum: i64 = buf[..n].iter().map(|x| *x as i64).sum();
+            f.sync_all().unwrap();
+            f.sync_data().unwrap();
+            f.set_len(2).unwrap();
+            let size2 = f.metadata().unwrap().len() as i64;
+            scenario(
+                "fs_open_options_append_offset",
+                sum * 100 + size2 * 10 + (append_size - 2) + 1 + 1 - 2,
+            );
+            drop(f);
+            let _ = tokio::fs::remove_file("tokio-step7.txt").await;
+        }
+        // tcp6_loopback_echo
+        {
+            let listener = TcpListener::bind("[::1]:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            assert!(listener.local_addr().unwrap().ip().is_loopback());
+            let server = tokio::spawn(async move {
+                let (mut stream, peer) = listener.accept().await.unwrap();
+                assert!(peer.ip().is_loopback());
+                let mut buf = [0u8; 1];
+                stream.read_exact(&mut buf).await.unwrap();
+                stream.write_all(&[buf[0] + 12]).await.unwrap();
+                let mut extra = [0u8; 1];
+                let _ = stream.read(&mut extra).await.unwrap();
+            });
+            let client_addr: std::net::SocketAddr =
+                format!("[::1]:{port}").parse().unwrap();
+            let mut client = TcpStream::connect(client_addr).await.unwrap();
+            assert!(client.peer_addr().unwrap().ip().is_loopback());
+            client.write_all(&[30]).await.unwrap();
+            let mut reply = [0u8; 1];
+            client.read_exact(&mut reply).await.unwrap();
+            scenario("tcp6_loopback_echo", reply[0] as i64);
+            client.shutdown().await.unwrap();
+            server.await.unwrap();
+        }
+        // udp6_loopback_echo
+        {
+            let server = UdpSocket::bind("[::1]:0").await.unwrap();
+            let client = UdpSocket::bind("[::1]:0").await.unwrap();
+            let server_addr = server.local_addr().unwrap();
+            let task = tokio::spawn(async move {
+                let mut buf = [0u8; 1];
+                let (n, peer) = server.recv_from(&mut buf).await.unwrap();
+                assert_eq!(n, 1);
+                assert!(peer.ip().is_loopback());
+                server.send_to(&[buf[0] + 12], peer).await.unwrap();
+            });
+            client.send_to(&[30], server_addr).await.unwrap();
+            let mut buf = [0u8; 1];
+            let (n, peer) = client.recv_from(&mut buf).await.unwrap();
+            assert_eq!(n, 1);
+            assert_eq!(peer, server_addr);
+            scenario("udp6_loopback_echo", buf[0] as i64);
+            task.await.unwrap();
+        }
+        // asyncfd_readiness
+        {
+            use std::io::{Read, Write};
+            use tokio::io::unix::AsyncFd;
+            use tokio::io::Interest;
+            let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+            reader.set_nonblocking(true).unwrap();
+            let afd = AsyncFd::with_interest(reader, Interest::READABLE).unwrap();
+            writer.write_all(&[42]).unwrap();
+            let mut guard = afd.readable().await.unwrap();
+            let byte = guard
+                .try_io(|inner| {
+                    let mut buf = [0u8; 1];
+                    let n = (&*inner.get_ref()).read(&mut buf)?;
+                    Ok::<u8, std::io::Error>(if n == 1 { buf[0] } else { 0 })
+                })
+                .unwrap();
+            scenario("asyncfd_readiness", 100 + byte as i64);
+        }
+        // sync_owned_guards
+        {
+            let mx = Arc::new(Mutex::new(40i64));
+            let mut g = mx.clone().lock_owned().await;
+            *g = 42;
+            drop(g);
+            let rw = Arc::new(RwLock::new(5i64));
+            {
+                let mut g = rw.clone().write_owned().await;
+                *g = 7;
+            }
+            let read_v = *rw.clone().read_owned().await;
+            assert_eq!(read_v, 7);
+            let sem = Arc::new(Semaphore::new(2));
+            let permit = sem.clone().acquire_owned().await.unwrap();
+            assert_eq!(sem.available_permits(), 1);
+            drop(permit);
+            scenario(
+                "sync_owned_guards",
+                *mx.lock().await * 1000
+                    + *rw.read().await * 100
+                    + sem.available_permits() as i64 * 10,
+            );
+        }
+        // process_env_cwd
+        {
+            let out = tokio::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("echo $TK7_X; pwd")
+                .env("TK7_X", "42")
+                .current_dir("/tmp")
+                .output()
+                .await
+                .unwrap();
+            assert!(out.status.success());
+            scenario(
+                "process_env_cwd",
+                out.stdout.iter().map(|x| *x as i64).sum::<i64>(),
+            );
+        }
     });
 }

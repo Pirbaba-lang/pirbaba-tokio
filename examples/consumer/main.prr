@@ -4,7 +4,7 @@ byabohar tokio;
 // Consumer proof: a downstream program using pirbaba-tokio
 // as a path dependency, exactly as an external user would.
 // Expected output:
-// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1
+// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1 opts=42 guard=42
 ekshathe kaj wait_all(os: songkhya, nt: songkhya, sem: songkhya) -> songkhya {
   dhoro v: songkhya = opekkha tokio_oneshot_recv(os);
   dhoro n: songkhya = opekkha tokio_notify_notified(nt);
@@ -50,6 +50,21 @@ kaj mul() -> songkhya {
   dhoro buf_v: songkhya = tokio_io_buf_sum(rbuf6);
   dhoro clock6: songkhya = tokio_time_paused_new();
   dhoro paused_v: songkhya = tokio_time_is_paused(clock6);
+  dhoro opts7: songkhya = tokio_fs_open_options_new();
+  dhoro opts7_r: songkhya = tokio_fs_open_options_read(opts7, 1);
+  dhoro opts7_w: songkhya = tokio_fs_open_options_write(opts7, 1);
+  dhoro opts7_c: songkhya = tokio_fs_open_options_create(opts7, 1);
+  dhoro opts7_t: songkhya = tokio_fs_open_options_truncate(opts7, 1);
+  dhoro opts7_f: songkhya = tokio_fs_open_options_open(opts7, "tokio-consumer-step7.txt");
+  dhoro opts7_wat: songkhya = tokio_block_on(tokio_fs_write_byte_at(opts7_f, 0, 42));
+  dhoro opts7_sync: songkhya = tokio_block_on(tokio_fs_sync_all(opts7_f));
+  dhoro opts_v: songkhya = tokio_block_on(tokio_fs_read_byte_at(opts7_f, 0));
+  dhoro opts7_fc: songkhya = tokio_fs_close(opts7_f);
+  dhoro opts7_rm: songkhya = tokio_fs_remove("tokio-consumer-step7.txt");
+  dhoro mx7: songkhya = tokio_mutex_new(42);
+  dhoro guard7: songkhya = tokio_block_on(tokio_mutex_lock_owned(mx7));
+  dhoro guard_v: songkhya = tokio_guard_value(guard7);
+  dhoro guard7_rel: songkhya = tokio_guard_release(guard7);
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -73,6 +88,10 @@ kaj mul() -> songkhya {
   dhoro u: songkhya = songkhya_chhapao(buf_v);
   dhoro v: songkhya = chhapao(" paused=");
   dhoro w: songkhya = songkhya_chhapao(paused_v);
+  dhoro x: songkhya = chhapao(" opts=");
+  dhoro y: songkhya = songkhya_chhapao(opts_v);
+  dhoro z: songkhya = chhapao(" guard=");
+  dhoro aa: songkhya = songkhya_chhapao(guard_v);
   dhoro o: songkhya = chhapao_line("");
   ferot 0;
 }

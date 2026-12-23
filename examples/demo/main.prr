@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -97,6 +97,14 @@ ekshathe kaj echo_sum(child: songkhya) -> songkhya {
   }
   ferot sum;
 }
+ekshathe kaj tcp6_echo_server(listener: songkhya) -> songkhya {
+  dhoro stream: songkhya = opekkha tokio_tcp6_accept(listener);
+  dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro w: songkhya = opekkha tokio_tcp_write_byte(stream, v + 12);
+  dhoro eof: songkhya = opekkha tokio_tcp_read_byte(stream);
+  dhoro c: songkhya = tokio_tcp6_stream_close(stream);
+  ferot v;
+}
 kaj mul() -> songkhya {
   dhoro rt: Runtime = tokio_runtime_new_current_thread();
   dhoro spawn_v: songkhya = tokio_block_on_task(tokio_runtime_spawn(&rt, add_later(10)));
@@ -150,6 +158,36 @@ kaj mul() -> songkhya {
   dhoro clock6_t0: songkhya = tokio_time_paused_now_ms(clock6);
   dhoro clock6_sleep: songkhya = tokio_block_on(tokio_time_paused_sleep(clock6, 500));
   dhoro paused_v: songkhya = tokio_time_paused_now_ms(clock6) - clock6_t0;
+  dhoro mx7: songkhya = tokio_mutex_new(40);
+  dhoro guard7: songkhya = tokio_block_on(tokio_mutex_lock_owned(mx7));
+  dhoro guard7_set: songkhya = tokio_guard_set_value(guard7, 42);
+  dhoro guard_v: songkhya = tokio_guard_value(guard7);
+  dhoro guard7_rel: songkhya = tokio_guard_release(guard7);
+  dhoro pipe7: songkhya = tokio_io_pipe_new();
+  dhoro afd7: songkhya = tokio_asyncfd_new(tokio_io_pipe_read_fd(pipe7), TOKIO_INTEREST_READABLE);
+  dhoro pipe7_wcell: songkhya = tokio_io_fd_cell(tokio_io_pipe_write_fd(pipe7));
+  dhoro pipe7_w: songkhya = tokio_io_fd_try_write_byte(pipe7_wcell, 42);
+  dhoro afd_v: songkhya = tokio_block_on(tokio_asyncfd_read_byte(afd7));
+  dhoro afd7_c: songkhya = tokio_asyncfd_close(afd7);
+  dhoro pipe7_wc: songkhya = tokio_io_fd_close(pipe7_wcell);
+  dhoro listener7: songkhya = tokio_tcp6_bind(0);
+  dhoro server7: KajDol<songkhya> = tokio_spawn(tcp6_echo_server(listener7));
+  dhoro client7: songkhya = tokio_block_on(tokio_tcp6_connect(tokio_tcp6_local_port(listener7)));
+  dhoro client7_w: songkhya = tokio_block_on(tokio_tcp_write_byte(client7, 30));
+  dhoro tcp6_v: songkhya = tokio_block_on(tokio_tcp_read_byte(client7));
+  dhoro client7_sh: songkhya = tokio_tcp6_shutdown_write(client7);
+  dhoro server7_v: songkhya = tokio_block_on_task(server7);
+  dhoro client7_c: songkhya = tokio_tcp6_stream_close(client7);
+  dhoro listener7_c: songkhya = tokio_tcp6_listener_close(listener7);
+  dhoro cmd7: songkhya = tokio_command_new("/bin/sh");
+  dhoro cmd7_a1: songkhya = tokio_command_arg(cmd7, "-c");
+  dhoro cmd7_a2: songkhya = tokio_command_arg(cmd7, "echo $TK7_X; pwd");
+  dhoro cmd7_env: songkhya = tokio_command_env(cmd7, "TK7_X=42");
+  dhoro cmd7_cwd: songkhya = tokio_command_current_dir(cmd7, "/tmp");
+  dhoro cmd7_pipe: songkhya = tokio_command_stdout_piped(cmd7);
+  dhoro child7: songkhya = tokio_command_spawn(cmd7);
+  dhoro env_v: songkhya = tokio_block_on(echo_sum(child7));
+  dhoro child7_exit: songkhya = tokio_block_on(tokio_child_wait(child7));
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -176,6 +214,14 @@ kaj mul() -> songkhya {
   dhoro y: songkhya = songkhya_chhapao(split_v);
   dhoro z: songkhya = chhapao(" paused=");
   dhoro aa: songkhya = songkhya_chhapao(paused_v);
+  dhoro ab: songkhya = chhapao(" guard=");
+  dhoro ac: songkhya = songkhya_chhapao(guard_v);
+  dhoro ad: songkhya = chhapao(" afd=");
+  dhoro ae: songkhya = songkhya_chhapao(afd_v);
+  dhoro af: songkhya = chhapao(" tcp6=");
+  dhoro ag: songkhya = songkhya_chhapao(tcp6_v);
+  dhoro ah: songkhya = chhapao(" env=");
+  dhoro ai: songkhya = songkhya_chhapao(env_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

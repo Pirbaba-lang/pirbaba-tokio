@@ -1,6 +1,6 @@
 [package]
 name = "tokio"
-version = "0.6.0"
-description = "tokio (async runtime) copy in Pirbaba; Step 6 core+sync+time+io+process+signal+buffer/split/options/paused/fs, trilingual API"
+version = "0.7.0"
+description = "tokio (async runtime) copy in Pirbaba; Step 7 core+sync+time+io+process+signal+buffer/split/options/paused/fs/openoptions/ipv6/asyncfd/guards/env, trilingual API"
 license = "MIT"
 entry = "src/lib.prr"

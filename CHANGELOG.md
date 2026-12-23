@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.7.0 — Step 7: fs OpenOptions/offset io + IPv6 + AsyncFd + owned guards + process env/cwd (2026-12-23)
+
+- fs: `OpenOptions` builder (read/write/append/
+  truncate/create/create_new, flags computed,
+  sync + async open), offset `read_byte_at`/
+  `write_byte_at`/`read_buf_at`/`write_buf_at`
+  (pread/pwrite, position untouched), `set_len`,
+  `sync_all`/`sync_data`, oracle-checked (offset io
+  is the std FileExt shape; Tokio fs has none).
+- net: IPv6 loopback `TcpListener`/`TcpStream` and
+  `UdpSocket` shapes (`tcp6_`/`udp6_`), packed
+  group addr cells, peer/local is_loopback + peer
+  port, oracle echo-checked on ::1.
+- io: `AsyncFd` shape — register raw fd + interest,
+  readable/writable poll + async waits, `try_io`
+  byte read/write, readiness bits, `into_fd`/
+  close, pipe pair; oracle-checked vs real AsyncFd.
+  Level-triggered poll only, no clear_ready (TK14).
+- sync: owned-guard cells for Mutex/RwLock/
+  Semaphore — `lock_owned`/`read_owned`/
+  `write_owned`/`acquire_owned` (+many) and `try_`
+  variants, write-through `set_value`, explicit
+  release with double-release protection,
+  oracle-checked. Not RAII (TK3/TK9).
+- process: `Command` env pairs (<= 4 borrowed
+  "KEY=VALUE" literals) + `env_clear` +
+  `current_dir`, oracle-checked (env + cwd output
+  sum); bad cwd exits 127.
+- Trimmed, not faked: OpenOptions mode/custom_flags,
+  SocketAddr type / IPv6 DNS / TcpSocket v6 (TK15),
+  AsyncFd clear_ready/edge readiness (TK14), RAII
+  guards, env_remove/envs/uid/gid.
+- New Pirbaba problems TK14-TK15 logged for the
+  creator chat.
+- Step 6 verdict was CI run 51278440754 green,
+  PASS 274/274, oracle 90 exact + 1 divergence.
+
 ## 0.6.0 — Step 6: buffer io + split halves + socket options/addr + paused clock + fs rename/copy/symlink (2026-12-23)
 
 - io: caller-buffer forms `read_buf`/`try_read_buf`/

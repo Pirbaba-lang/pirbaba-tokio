@@ -500,3 +500,87 @@ capped read_to_end — all documented in PARITY.md.
 Ask: executor clock injection + idle callback;
 failing that, document that library-level paused time
 is inexpressible over `ghumo`.
+
+### TK14 — no edge-triggered readiness registration; AsyncFd is level-triggered poll, no clear_ready
+
+Severity: medium.
+
+Step 7 copied `io::unix::AsyncFd`: register a raw fd
+with an interest, await readable/writable, then
+`try_io` with a closure; the readiness guard's
+`clear_ready` re-arms edge-triggered notification so
+a partial drain does not spin. Pirbaba 0.13.1 exposes
+no readiness registration at all — no epoll/kqueue
+hook, no waker (TK2), no user closure for try_io
+(TK6) — so pirbaba-tokio polls the fd (1 ms
+poll-sleep): readiness is level-triggered,
+`readiness()` reports current bits, there is no
+clear_ready, and a waiter that does not drain the fd
+will observe readiness again immediately (Tokio
+would not re-notify until clear_ready + new edge).
+Registration also has to mutate the fd to
+nonblocking itself; nothing enforces that other
+holders of the fd agree.
+
+Minimal repro shape:
+
+```pirbaba
+byabohar alloc;
+byabohar tokio;
+kaj mul() -> songkhya {
+  dhoro pipe: songkhya = tokio_io_pipe_new();
+  dhoro afd: songkhya = tokio_asyncfd_new(
+    tokio_io_pipe_read_fd(pipe), TOKIO_INTEREST_READABLE);
+  // No clear_ready / edge re-arm exists to call after
+  // a partial drain; readiness stays level-triggered:
+  ferot tokio_asyncfd_readiness(afd);
+}
+```
+
+Expected: a std readiness registry (epoll-backed
+register/readable/writable with edge semantics and
+clear_ready) a runtime facade can drive, or a
+documented poll-based AsyncFd in std. Actual:
+library-level poll-sleep, level-triggered, try_io
+reduced to a byte operation. Ask: std AsyncFd /
+readiness registration with clear_ready; failing
+that, document that edge-triggered readiness is
+inexpressible over the current executor.
+
+### TK15 — no lean SocketAddr/Ipv6Addr type; IPv6 is packed group cells, DNS stays IPv4-only
+
+Severity: medium.
+
+Step 7 added IPv6 loopback Tcp/Udp. There is no
+lean std socket-address type to hand around: an
+IPv6 address is four 32-bit groups + port in a word
+cell (`tokio_addr6_new(g0,g1,g2,g3,port)`), peer
+address reporting is reduced to is_loopback + port,
+and `lookup_host` (getaddrinfo FFI, TK11) still
+returns only the first IPv4 address — an IPv6 result
+cannot be represented in the scalar return shape.
+TcpSocket is IPv4-only for the same reason (its
+bind/connect take packed IPv4 / port).
+
+Minimal repro shape:
+
+```pirbaba
+byabohar alloc;
+byabohar tokio;
+kaj mul() -> songkhya {
+  // ::1 as four groups + port; no addr value type,
+  // and tokio_lookup_host("localhost", 80) can only
+  // ever yield the IPv4 form:
+  dhoro addr: songkhya = tokio_addr6_loopback_new(80);
+  ferot tokio_addr6_is_loopback(addr);
+}
+```
+
+Expected: a lean std `SocketAddr`/`Ipv6Addr` value
+(128-bit address + port + family) usable in async
+signatures within the TK8 param cap, and a
+lookup_host form returning it. Actual: packed group
+cells, is_loopback/port peer reporting, IPv4-only
+DNS. Ask: std socket-address type + IPv6-capable
+lookup; failing that, document the packed-cell
+convention as the supported shape.

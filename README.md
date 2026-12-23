@@ -10,7 +10,7 @@ Every compiler/std problem hit is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and
 forwarded to the Pirbaba creator chat.
 
-**Status: Step 6 (package 0.6.0, requires Pirbaba
+**Status: Step 7 (package 0.7.0, requires Pirbaba
 >= 0.13.1; 1.0 verdict NOT_READY, see
 [docs/PARITY.md](docs/PARITY.md)).** NOT parity. Pirbaba
 0.13.1 already ships a stackless executor, so Step 1 is a
@@ -70,6 +70,17 @@ Tokio-shaped facade over it:
   paused sleep/interval/timeout — plain sleep stays
   real-time, TK13); fs rename/copy/hard_link/
   symlink/read_link/canonicalize
+- Step 7: fs `OpenOptions` builder + offset
+  pread/pwrite byte/buffer io + `set_len`/
+  `sync_all`/`sync_data`; net IPv6 loopback
+  Tcp/Udp (packed group addr cells, TK15); io
+  `AsyncFd` shape (interest, readiness poll,
+  `try_io` byte ops — level-triggered, no
+  clear_ready, TK14); sync owned-guard cells for
+  Mutex/RwLock/Semaphore (explicit release,
+  double-release protection, not RAII); process
+  `Command` env pairs + `env_clear` +
+  `current_dir` (borrowed literals, TK12)
 - English API names with Banglish + Bangla aliases
   (1:1:1), values carried are `songkhya` (i64) only
 
