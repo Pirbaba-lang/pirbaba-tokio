@@ -1,5 +1,5 @@
 // pirbaba-tokio — a Pirbaba copy/dogfood of tokio-rs/tokio
-// (async runtime), Steps 1-11 core+sync+time+io+process+signal+udp-options/dir-all/bench/perf/wait-tuning/udp-split (0.11.0). Independent
+// (async runtime), Steps 1-12 core+sync+time+io+process+signal+udp-options/dir-all/bench/perf/wait-tuning/udp-split/macros/task-local/coop/peek-ready/fs-watch (0.12.0). Independent
 // reimplementation for Pirbaba dogfooding; no Rust source
 // copied, not affiliated with the Tokio project. Upstream
 // reference: tokio 1.55.0 @ 5fb19a83 (MIT, Copyright (c)
@@ -5782,4 +5782,536 @@ ekshathe kaj tokio_udp_pathao_ordhek_bait(half: songkhya, b: songkhya) -> songkh
 }
 একসাথে কাজ টোকিও_ইউডিপি_পাঠাও_অর্ধেক_বাইট(half: সংখ্যা, b: সংখ্যা) -> সংখ্যা {
   ফেরত অপেক্ষা tokio_udp_send_half_send_byte(half, b);
+}
+
+// ============================================================
+// Step 12 (0.12.0): macros shape (select!/join! cell
+// forms + biased select), task_local cell, coop budget
+// cell, TcpStream peek + ready forms, fs inotify watch
+// shape (extension), bench repeat-median harness.
+// Trimmed, honestly: there are no macros in Pirbaba, so
+// select!/join! are functions/cells, not syntax;
+// #[tokio::main]/pin! stay missing. Async fns take
+// scalar params only, so a branch future cannot be
+// handed to an async join/select core (TK1): join and
+// select cells take branch completions instead — the
+// caller spawns each branch, the branch calls
+// *_complete(cell, idx, value), the waiter awaits the
+// cell. Values are songkhya only. task_local is a
+// shared cell with a scope stack, NOT per-task storage:
+// the executor exposes no task identity/context, so a
+// spawned task sees the same cell (TK16) where Tokio
+// task_local! is task-scoped and panics outside scope.
+// coop mirrors the documented budget shape; Tokio's
+// task::coop is unstable (tokio_unstable) upstream, so
+// the oracle mirrors the arithmetic, not the API.
+// fs watch is an extension: Tokio has no fs watch;
+// this is raw inotify (TK7 shape), oracle-checked
+// against raw libc inotify on the same runner.
+// ============================================================
+
+// ---- macros shape: select! (biased + cell) ----
+// bachai2/3/4 poll arms in order, earliest Ready arm
+// wins ties and losers are deep-cancelled — that is
+// exactly tokio::select! with `biased;`. The plain
+// names alias the same forms; Tokio's default select!
+// is random-order, which this executor cannot express
+// (no poll-order control, TK2), so plain == biased
+// here, documented not hidden.
+kaj tokio_select3(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>, c: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai3(a, b, c);
+}
+kaj tokio_select4(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>, c: Bhabishyat<songkhya>, d: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai4(a, b, c, d);
+}
+kaj tokio_select2_biased(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai2(a, b);
+}
+kaj tokio_select3_biased(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>, c: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai3(a, b, c);
+}
+kaj tokio_select4_biased(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>, c: Bhabishyat<songkhya>, d: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai4(a, b, c, d);
+}
+// select cell: 0 winner idx + 1 (0 = none yet),
+// 1 winner value, 2 completions seen.
+kaj tokio_select_new() -> songkhya { ferot tk_buf(3); }
+kaj tokio_select_complete(cell: songkhya, idx: songkhya, v: songkhya) -> songkhya {
+  dhoro seen: songkhya = tk_wset(cell, 2, tk_w(cell, 2) + 1);
+  jodi tk_w(cell, 0) != 0 { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 1, v);
+  dhoro b: songkhya = tk_wset(cell, 0, idx + 1);
+  ferot 1;
+}
+kaj tokio_select_is_done(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 0) != 0 { ferot 1; }
+  ferot 0;
+}
+kaj tokio_select_winner(cell: songkhya) -> songkhya {
+  ferot tk_w(cell, 0) - 1;
+}
+kaj tokio_select_value(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_select_completions(cell: songkhya) -> songkhya { ferot tk_w(cell, 2); }
+ekshathe kaj tokio_select_wait(cell: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon tk_w(cell, 0) == 0 {
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot tk_w(cell, 0) - 1;
+}
+
+// ---- macros shape: join! cell ----
+// cell: 0 branch count n, 1 done count, 2..5 values
+// (cap 4 branches, join2/3/4 shape), 6..9 done flags.
+kaj tokio_join_new(n: songkhya) -> songkhya {
+  dhoro bodlano c: songkhya = n;
+  jodi c < 1 { c = 1; }
+  jodi c > 4 { c = 4; }
+  dhoro cell: songkhya = tk_buf(10);
+  dhoro a: songkhya = tk_wset(cell, 0, c);
+  ferot cell;
+}
+kaj tokio_join2_new() -> songkhya { ferot tokio_join_new(2); }
+kaj tokio_join3_new() -> songkhya { ferot tokio_join_new(3); }
+kaj tokio_join4_new() -> songkhya { ferot tokio_join_new(4); }
+kaj tokio_join_count(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_join_done_count(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_join_is_done(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 1) >= tk_w(cell, 0) { ferot 1; }
+  ferot 0;
+}
+// 1 recorded, 0 bad idx / branch already completed.
+kaj tokio_join_complete(cell: songkhya, idx: songkhya, v: songkhya) -> songkhya {
+  jodi idx < 0 { ferot 0; }
+  jodi idx >= tk_w(cell, 0) { ferot 0; }
+  jodi tk_w(cell, 6 + idx) != 0 { ferot 0; }
+  dhoro a: songkhya = tk_wset(cell, 2 + idx, v);
+  dhoro b: songkhya = tk_wset(cell, 6 + idx, 1);
+  dhoro c: songkhya = tk_wset(cell, 1, tk_w(cell, 1) + 1);
+  ferot 1;
+}
+kaj tokio_join_value(cell: songkhya, idx: songkhya) -> songkhya {
+  jodi idx < 0 { ferot -1; }
+  jodi idx >= tk_w(cell, 0) { ferot -1; }
+  ferot tk_w(cell, 2 + idx);
+}
+kaj tokio_join_branch_done(cell: songkhya, idx: songkhya) -> songkhya {
+  jodi idx < 0 { ferot -1; }
+  jodi idx >= tk_w(cell, 0) { ferot -1; }
+  ferot tk_w(cell, 6 + idx);
+}
+ekshathe kaj tokio_join_wait(cell: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon tk_w(cell, 1) < tk_w(cell, 0) {
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot tk_w(cell, 1);
+}
+
+// ---- task_local cell (TK16: shared, not per-task) ----
+// cell: 0 value, 1 set flag, 2 scope depth,
+// 3 stack ptr (16 words: value,set pairs x8).
+kaj tokio_task_local_new() -> songkhya {
+  dhoro cell: songkhya = tk_buf(4);
+  dhoro a: songkhya = tk_wset(cell, 3, tk_buf(16));
+  ferot cell;
+}
+kaj tokio_task_local_with(v: songkhya) -> songkhya {
+  dhoro cell: songkhya = tokio_task_local_new();
+  dhoro a: songkhya = tk_wset(cell, 0, v);
+  dhoro b: songkhya = tk_wset(cell, 1, 1);
+  ferot cell;
+}
+kaj tokio_task_local_is_set(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_task_local_get(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+// try_with shape: value when set, -1 when unset
+// (sentinel ambiguity if the value itself is -1, TK4;
+// is_set disambiguates).
+kaj tokio_task_local_try_get(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 1) == 0 { ferot -1; }
+  ferot tk_w(cell, 0);
+}
+kaj tokio_task_local_depth(cell: songkhya) -> songkhya { ferot tk_w(cell, 2); }
+// set returns the previous value.
+kaj tokio_task_local_set(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro old: songkhya = tk_w(cell, 0);
+  dhoro a: songkhya = tk_wset(cell, 0, v);
+  dhoro b: songkhya = tk_wset(cell, 1, 1);
+  ferot old;
+}
+kaj tokio_task_local_clear(cell: songkhya) -> songkhya {
+  dhoro old: songkhya = tk_w(cell, 0);
+  dhoro a: songkhya = tk_wset(cell, 0, 0);
+  dhoro b: songkhya = tk_wset(cell, 1, 0);
+  ferot old;
+}
+// scope(v) shape: push current value/set, install v;
+// scope_end restores. Caller brackets its awaits:
+// begin; ... await ...; get; end. Depth cap 8,
+// begin past the cap yields 0 and changes nothing.
+kaj tokio_task_local_scope_begin(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro depth: songkhya = tk_w(cell, 2);
+  jodi depth >= 8 { ferot 0; }
+  dhoro stack: songkhya = tk_w(cell, 3);
+  dhoro a: songkhya = tk_wset(stack, depth * 2, tk_w(cell, 0));
+  dhoro b: songkhya = tk_wset(stack, depth * 2 + 1, tk_w(cell, 1));
+  dhoro c: songkhya = tk_wset(cell, 2, depth + 1);
+  dhoro d: songkhya = tk_wset(cell, 0, v);
+  dhoro e: songkhya = tk_wset(cell, 1, 1);
+  ferot 1;
+}
+kaj tokio_task_local_scope_end(cell: songkhya) -> songkhya {
+  dhoro depth: songkhya = tk_w(cell, 2);
+  jodi depth <= 0 { ferot 0; }
+  dhoro stack: songkhya = tk_w(cell, 3);
+  dhoro a: songkhya = tk_wset(cell, 0, tk_w(stack, (depth - 1) * 2));
+  dhoro b: songkhya = tk_wset(cell, 1, tk_w(stack, (depth - 1) * 2 + 1));
+  dhoro c: songkhya = tk_wset(cell, 2, depth - 1);
+  ferot 1;
+}
+
+// ---- coop budget cell ----
+// Tokio's default coop budget is 128 polls before a
+// forced yield (unstable API upstream). Cell:
+// 0 budget cap, 1 remaining, 2 consumed total,
+// 3 restore count.
+sthir TOKIO_COOP_DEFAULT_BUDGET: songkhya = 128;
+kaj tokio_coop_new(budget: songkhya) -> songkhya {
+  dhoro bodlano c: songkhya = budget;
+  jodi c < 0 { c = 0; }
+  dhoro cell: songkhya = tk_buf(4);
+  dhoro a: songkhya = tk_wset(cell, 0, c);
+  dhoro b: songkhya = tk_wset(cell, 1, c);
+  ferot cell;
+}
+kaj tokio_coop_default() -> songkhya {
+  ferot tokio_coop_new(TOKIO_COOP_DEFAULT_BUDGET);
+}
+kaj tokio_coop_budget(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+kaj tokio_coop_remaining(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_coop_consumed(cell: songkhya) -> songkhya { ferot tk_w(cell, 2); }
+kaj tokio_coop_has_budget(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 1) > 0 { ferot 1; }
+  ferot 0;
+}
+// consume(n): 1 when the full amount was available
+// (remaining drops by n), 0 when budget is exhausted
+// (remaining drops to 0 — the caller should yield,
+// then restore). n < 1 consumes nothing, yields 1.
+kaj tokio_coop_consume(cell: songkhya, n: songkhya) -> songkhya {
+  jodi n < 1 { ferot 1; }
+  dhoro left: songkhya = tk_w(cell, 1);
+  jodi left >= n {
+    dhoro a: songkhya = tk_wset(cell, 1, left - n);
+    dhoro b: songkhya = tk_wset(cell, 2, tk_w(cell, 2) + n);
+    ferot 1;
+  }
+  dhoro c: songkhya = tk_wset(cell, 2, tk_w(cell, 2) + left);
+  dhoro d: songkhya = tk_wset(cell, 1, 0);
+  ferot 0;
+}
+kaj tokio_coop_consume_one(cell: songkhya) -> songkhya {
+  ferot tokio_coop_consume(cell, 1);
+}
+// restore: budget refills to the cap (Tokio restores
+// on yield / re-poll). Yields the restored amount.
+kaj tokio_coop_restore(cell: songkhya) -> songkhya {
+  dhoro amount: songkhya = tk_w(cell, 0) - tk_w(cell, 1);
+  dhoro a: songkhya = tk_wset(cell, 1, tk_w(cell, 0));
+  dhoro b: songkhya = tk_wset(cell, 3, tk_w(cell, 3) + 1);
+  ferot amount;
+}
+kaj tokio_coop_restores(cell: songkhya) -> songkhya { ferot tk_w(cell, 3); }
+// consume-or-yield: 1 when budget covered the work,
+// 0 after yielding once and restoring (work should
+// retry next poll). Mirrors coop::consume_budget.
+ekshathe kaj tokio_coop_consume_or_yield(cell: songkhya, n: songkhya) -> songkhya {
+  jodi tokio_coop_consume(cell, n) == 1 { ferot 1; }
+  dhoro y: songkhya = opekkha tokio_yield_now();
+  dhoro r: songkhya = tokio_coop_restore(cell);
+  ferot 0;
+}
+
+// ---- net TcpStream peek + ready ----
+// Ready mask bits (tokio::io::Ready shape).
+sthir TOKIO_READY_READABLE: songkhya = 1;
+sthir TOKIO_READY_WRITABLE: songkhya = 2;
+sthir TOKIO_READY_READ_CLOSED: songkhya = 4;
+sthir TOKIO_READY_WRITE_CLOSED: songkhya = 8;
+// try_ready(interest): ready mask now (0 = nothing).
+// Interest uses the READABLE/WRITABLE bits; closed
+// bits are reported whenever the peer has shut down,
+// like Tokio. Level-triggered poll (TK2/TK14 shape).
+kaj tokio_tcp_try_ready(cell: songkhya, interest: songkhya) -> songkhya {
+  dhoro bodlano events: songkhya = 8192;
+  jodi interest % 2 == 1 { events = events + 1; }
+  jodi (interest / 2) % 2 == 1 { events = events + 4; }
+  dhoro r: songkhya = tk_poll_revents(tk_w(cell, 0), events);
+  jodi r <= 0 { ferot 0; }
+  dhoro bodlano mask: songkhya = 0;
+  jodi r % 2 == 1 { mask = mask + TOKIO_READY_READABLE; }
+  jodi (r / 4) % 2 == 1 { mask = mask + TOKIO_READY_WRITABLE; }
+  jodi (r / 8192) % 2 == 1 { mask = mask + TOKIO_READY_READ_CLOSED; }
+  jodi (r / 16) % 2 == 1 {
+    jodi mask % 8 < 4 { mask = mask + TOKIO_READY_READ_CLOSED; }
+    mask = mask + TOKIO_READY_WRITE_CLOSED;
+  }
+  jodi (r / 8) % 2 == 1 {
+    jodi mask % 8 < 4 { mask = mask + TOKIO_READY_READ_CLOSED; }
+    jodi mask < 8 { mask = mask + TOKIO_READY_WRITE_CLOSED; }
+  }
+  ferot mask;
+}
+// ready(interest): waits until any interest bit (or a
+// closed bit) is ready, yields the ready mask.
+ekshathe kaj tokio_tcp_ready(cell: songkhya, interest: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon sotto {
+    dhoro mask: songkhya = tokio_tcp_try_ready(cell, interest);
+    jodi mask % 4 != 0 { ferot mask; }
+    jodi mask >= 4 { ferot mask; }
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot 0;
+}
+// peek: MSG_PEEK recv — bytes stay queued for the
+// next read. Byte form: 0..255, -1 EOF/error,
+// -2 would-block.
+kaj tokio_tcp_try_peek_byte(cell: songkhya) -> songkhya {
+  dhoro buf: songkhya = tk_buf(1);
+  dhoro bodlano n: songkhya = tk_sys6(45, tk_w(cell, 0), buf, 1, 2, 0, 0);
+  jotokkhon n == -4 { n = tk_sys6(45, tk_w(cell, 0), buf, 1, 2, 0, 0); }
+  jodi n == -11 { ferot -2; }
+  jodi n <= 0 { ferot -1; }
+  onirapod { ferot poro8(buf, 0); }
+}
+ekshathe kaj tokio_tcp_peek_byte(cell: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = tokio_tcp_try_peek_byte(cell);
+    jodi v != -2 { ferot v; }
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot -1;
+}
+// Buffer peek into a caller io_buf (len set to the
+// peeked count, bytes not consumed): n, -1 EOF/error,
+// -2 would-block. Peeks at most the buffer capacity.
+kaj tokio_tcp_try_peek_buf(cell: songkhya, buf: songkhya) -> songkhya {
+  dhoro cap: songkhya = tk_w(buf, 0);
+  dhoro bodlano n: songkhya = tk_sys6(45, tk_w(cell, 0), tk_w(buf, 2), cap, 2, 0, 0);
+  jotokkhon n == -4 { n = tk_sys6(45, tk_w(cell, 0), tk_w(buf, 2), cap, 2, 0, 0); }
+  jodi n == -11 { ferot -2; }
+  jodi n <= 0 { ferot -1; }
+  dhoro a: songkhya = tk_wset(buf, 1, n);
+  ferot n;
+}
+ekshathe kaj tokio_tcp_peek_buf(cell: songkhya, buf: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = tokio_tcp_try_peek_buf(cell, buf);
+    jodi v != -2 { ferot v; }
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot -1;
+}
+
+// ---- fs inotify watch (extension; Tokio has none) ----
+// inotify mask bits (linux/inotify.h).
+sthir TOKIO_WATCH_ACCESS: songkhya = 1;
+sthir TOKIO_WATCH_MODIFY: songkhya = 2;
+sthir TOKIO_WATCH_ATTRIB: songkhya = 4;
+sthir TOKIO_WATCH_CLOSE_WRITE: songkhya = 8;
+sthir TOKIO_WATCH_CLOSE_NOWRITE: songkhya = 16;
+sthir TOKIO_WATCH_OPEN: songkhya = 32;
+sthir TOKIO_WATCH_MOVED_FROM: songkhya = 64;
+sthir TOKIO_WATCH_MOVED_TO: songkhya = 128;
+sthir TOKIO_WATCH_CREATE: songkhya = 256;
+sthir TOKIO_WATCH_DELETE: songkhya = 512;
+sthir TOKIO_WATCH_DELETE_SELF: songkhya = 1024;
+sthir TOKIO_WATCH_MOVE_SELF: songkhya = 2048;
+sthir TOKIO_WATCH_ALL_EVENTS: songkhya = 4095;
+// watch cell: 0 fd, 1 last wd, 2 last mask,
+// 3 last cookie, 4 last name len, 5 event buf ptr
+// (4 KiB), 6 events read total, 7 pending-mask queue
+// ptr (64 words), 8 queue head, 9 queue len. Events
+// past the first in one read queue their masks (name
+// fields describe the first event only).
+kaj tokio_fs_watch_new() -> songkhya {
+  dhoro fd: songkhya = tk_sys6(294, 526336, 0, 0, 0, 0, 0);
+  jodi fd < 0 { ferot 0; }
+  dhoro cell: songkhya = tk_buf(10);
+  dhoro a: songkhya = tk_wset(cell, 0, fd);
+  dhoro b: songkhya = tk_wset(cell, 5, tk_buf(512));
+  dhoro c: songkhya = tk_wset(cell, 7, tk_buf(64));
+  ferot cell;
+}
+kaj tokio_fs_watch_fd(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
+// add_watch(path, mask): wd (>0), or -1 failure.
+kaj tokio_fs_watch_add(cell: songkhya, path: &lekha, mask: songkhya) -> songkhya {
+  onirapod {
+    ferot tk_sys6(254, tk_w(cell, 0), lekha_thikana(path), mask, 0, 0, 0);
+  }
+}
+kaj tokio_fs_watch_remove(cell: songkhya, wd: songkhya) -> songkhya {
+  jodi tk_sys6(255, tk_w(cell, 0), wd, 0, 0, 0, 0) == 0 { ferot 1; }
+  ferot 0;
+}
+kaj tokio_fs_watch_close(cell: songkhya) -> songkhya {
+  dhoro r: songkhya = tk_fd_close(tk_w(cell, 0));
+  dhoro a: songkhya = tk_wset(cell, 0, -1);
+  ferot r;
+}
+kaj tokio_fs_watch_last_wd(cell: songkhya) -> songkhya { ferot tk_w(cell, 1); }
+kaj tokio_fs_watch_last_mask(cell: songkhya) -> songkhya { ferot tk_w(cell, 2); }
+kaj tokio_fs_watch_last_cookie(cell: songkhya) -> songkhya { ferot tk_w(cell, 3); }
+kaj tokio_fs_watch_last_name_len(cell: songkhya) -> songkhya { ferot tk_w(cell, 4); }
+kaj tokio_fs_watch_events_read(cell: songkhya) -> songkhya { ferot tk_w(cell, 6); }
+kaj tokio_fs_watch_last_name_byte(cell: songkhya, idx: songkhya) -> songkhya {
+  jodi idx < 0 { ferot -1; }
+  jodi idx >= tk_w(cell, 4) { ferot -1; }
+  ferot tk_byte_at(tk_w(cell, 5), 16 + idx);
+}
+// One event per call; extra events in the same read
+// queue their masks for later calls. Yields the
+// event mask, -2 would-block, -1 error/closed.
+kaj tokio_fs_watch_try_read_event(cell: songkhya) -> songkhya {
+  jodi tk_w(cell, 9) > 0 {
+    dhoro head: songkhya = tk_w(cell, 8);
+    dhoro queued: songkhya = tk_w(tk_w(cell, 7), head % 64);
+    dhoro a: songkhya = tk_wset(cell, 8, head + 1);
+    dhoro b: songkhya = tk_wset(cell, 9, tk_w(cell, 9) - 1);
+    dhoro c: songkhya = tk_wset(cell, 2, queued);
+    ferot queued;
+  }
+  dhoro buf: songkhya = tk_w(cell, 5);
+  dhoro bodlano n: songkhya = tk_sys6(0, tk_w(cell, 0), buf, 4096, 0, 0, 0);
+  jotokkhon n == -4 { n = tk_sys6(0, tk_w(cell, 0), buf, 4096, 0, 0, 0); }
+  jodi n == -11 { ferot -2; }
+  jodi n < 16 { ferot -1; }
+  dhoro bodlano pos: songkhya = 0;
+  dhoro bodlano first_mask: songkhya = -1;
+  jotokkhon pos + 16 <= n {
+    dhoro wd: songkhya = tk_byte_at(buf, pos) + tk_byte_at(buf, pos + 1) * 256 + tk_byte_at(buf, pos + 2) * 65536 + tk_byte_at(buf, pos + 3) * 16777216;
+    dhoro mask: songkhya = tk_byte_at(buf, pos + 4) + tk_byte_at(buf, pos + 5) * 256 + tk_byte_at(buf, pos + 6) * 65536 + tk_byte_at(buf, pos + 7) * 16777216;
+    dhoro cookie: songkhya = tk_byte_at(buf, pos + 8) + tk_byte_at(buf, pos + 9) * 256 + tk_byte_at(buf, pos + 10) * 65536 + tk_byte_at(buf, pos + 11) * 16777216;
+    dhoro name_len: songkhya = tk_byte_at(buf, pos + 12) + tk_byte_at(buf, pos + 13) * 256 + tk_byte_at(buf, pos + 14) * 65536 + tk_byte_at(buf, pos + 15) * 16777216;
+    dhoro bodlano is_first: songkhya = 0;
+    jodi first_mask == -1 { is_first = 1; }
+    jodi is_first == 1 {
+      first_mask = mask;
+      dhoro a1: songkhya = tk_wset(cell, 1, wd);
+      dhoro b1: songkhya = tk_wset(cell, 2, mask);
+      dhoro c1: songkhya = tk_wset(cell, 3, cookie);
+      dhoro d1: songkhya = tk_wset(cell, 4, name_len);
+      // move name bytes to buf+16 for last_name_byte
+      dhoro bodlano ni: songkhya = 0;
+      jotokkhon ni < name_len {
+        dhoro ns: songkhya = tk_byte_set(buf, 16 + ni, tk_byte_at(buf, pos + 16 + ni));
+        ni = ni + 1;
+      }
+    }
+    jodi is_first == 0 {
+      jodi tk_w(cell, 9) < 64 {
+        dhoro tail: songkhya = tk_w(cell, 8) + tk_w(cell, 9);
+        dhoro q: songkhya = tk_wset(tk_w(cell, 7), tail % 64, mask);
+        dhoro ql: songkhya = tk_wset(cell, 9, tk_w(cell, 9) + 1);
+      }
+    }
+    dhoro ev: songkhya = tk_wset(cell, 6, tk_w(cell, 6) + 1);
+    pos = pos + 16 + name_len;
+  }
+  ferot first_mask;
+}
+ekshathe kaj tokio_fs_watch_read_event(cell: songkhya) -> songkhya {
+  dhoro bodlano tk_spin: songkhya = 0;
+  jotokkhon sotto {
+    dhoro v: songkhya = tokio_fs_watch_try_read_event(cell);
+    jodi v != -2 { ferot v; }
+    tk_spin = opekkha tk_wait_tick(tk_spin);
+  }
+  ferot -1;
+}
+
+// ---- Step 12 Banglish aliases (1:1:1, main ops) ----
+kaj tokio_bachai3(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>, c: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot tokio_select3(a, b, c);
+}
+kaj tokio_bachai_pokkhe2(a: Bhabishyat<songkhya>, b: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot tokio_select2_biased(a, b);
+}
+kaj tokio_join_notun(n: songkhya) -> songkhya { ferot tokio_join_new(n); }
+kaj tokio_join_shesh(cell: songkhya, idx: songkhya, v: songkhya) -> songkhya {
+  ferot tokio_join_complete(cell, idx, v);
+}
+ekshathe kaj tokio_join_opekkha(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_join_wait(cell);
+}
+kaj tokio_task_local_notun() -> songkhya { ferot tokio_task_local_new(); }
+kaj tokio_task_local_pao(cell: songkhya) -> songkhya {
+  ferot tokio_task_local_get(cell);
+}
+kaj tokio_task_local_bosao(cell: songkhya, v: songkhya) -> songkhya {
+  ferot tokio_task_local_set(cell, v);
+}
+kaj tokio_coop_notun(budget: songkhya) -> songkhya { ferot tokio_coop_new(budget); }
+kaj tokio_coop_khoroch(cell: songkhya, n: songkhya) -> songkhya {
+  ferot tokio_coop_consume(cell, n);
+}
+kaj tokio_coop_ferot_dao(cell: songkhya) -> songkhya {
+  ferot tokio_coop_restore(cell);
+}
+ekshathe kaj tokio_tcp_uki_bait(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_tcp_peek_byte(cell);
+}
+ekshathe kaj tokio_tcp_prastut(cell: songkhya, interest: songkhya) -> songkhya {
+  ferot opekkha tokio_tcp_ready(cell, interest);
+}
+kaj tokio_fs_nojor_notun() -> songkhya { ferot tokio_fs_watch_new(); }
+kaj tokio_fs_nojor_jog(cell: songkhya, path: &lekha, mask: songkhya) -> songkhya {
+  ferot tokio_fs_watch_add(cell, path, mask);
+}
+ekshathe kaj tokio_fs_nojor_ghotona(cell: songkhya) -> songkhya {
+  ferot opekkha tokio_fs_watch_read_event(cell);
+}
+// ---- Step 12 Bangla aliases (1:1:1, main ops) ----
+কাজ টোকিও_বাছাই৩(a: ভবিষ্যৎ<সংখ্যা>, b: ভবিষ্যৎ<সংখ্যা>, c: ভবিষ্যৎ<সংখ্যা>) -> ভবিষ্যৎ<সংখ্যা> {
+  ফেরত tokio_select3(a, b, c);
+}
+কাজ টোকিও_বাছাই_পক্ষে২(a: ভবিষ্যৎ<সংখ্যা>, b: ভবিষ্যৎ<সংখ্যা>) -> ভবিষ্যৎ<সংখ্যা> {
+  ফেরত tokio_select2_biased(a, b);
+}
+কাজ টোকিও_জয়েন_নতুন(n: সংখ্যা) -> সংখ্যা { ফেরত tokio_join_new(n); }
+কাজ টোকিও_জয়েন_শেষ(cell: সংখ্যা, idx: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_join_complete(cell, idx, v);
+}
+একসাথে কাজ টোকিও_জয়েন_অপেক্ষা(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_join_wait(cell);
+}
+কাজ টোকিও_টাস্ক_লোকাল_নতুন() -> সংখ্যা { ফেরত tokio_task_local_new(); }
+কাজ টোকিও_টাস্ক_লোকাল_পাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_task_local_get(cell);
+}
+কাজ টোকিও_টাস্ক_লোকাল_বসাও(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_task_local_set(cell, v);
+}
+কাজ টোকিও_কুপ_নতুন(budget: সংখ্যা) -> সংখ্যা { ফেরত tokio_coop_new(budget); }
+কাজ টোকিও_কুপ_খরচ(cell: সংখ্যা, n: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_coop_consume(cell, n);
+}
+কাজ টোকিও_কুপ_ফেরত_দাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_coop_restore(cell);
+}
+একসাথে কাজ টোকিও_টিসিপি_উঁকি_বাইট(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_tcp_peek_byte(cell);
+}
+একসাথে কাজ টোকিও_টিসিপি_প্রস্তুত(cell: সংখ্যা, interest: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_tcp_ready(cell, interest);
+}
+কাজ টোকিও_এফএস_নজর_নতুন() -> সংখ্যা { ফেরত tokio_fs_watch_new(); }
+কাজ টোকিও_এফএস_নজর_যোগ(cell: সংখ্যা, path: &লেখা, mask: সংখ্যা) -> সংখ্যা {
+  ফেরত tokio_fs_watch_add(cell, path, mask);
+}
+একসাথে কাজ টোকিও_এফএস_নজর_ঘটনা(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_fs_watch_read_event(cell);
 }

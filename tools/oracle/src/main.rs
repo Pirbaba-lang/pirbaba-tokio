@@ -8,9 +8,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Barrier, Mutex, Notify, OnceCell, RwLock, Semaphore};
-use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, BufReader, BufWriter};
+use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, BufReader, BufWriter, Interest};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::{interval, sleep, sleep_until, timeout, timeout_at, Instant, MissedTickBehavior};
+
+tokio::task_local! {
+    static ORACLE_TL: i64;
+}
 
 fn scenario(name: &str, v: i64) {
     println!("SCENARIO {name}={v}");
@@ -2005,6 +2009,170 @@ fn main() {
                 sum += rx.await.unwrap();
             }
             scenario("oneshot_pingpong_wait", sum);
+        }
+
+        // Step 12: select! biased (both ready, earliest wins)
+        {
+            let a = tokio::select! {
+                biased;
+                v = async { 10i64 } => v,
+                v = async { 20i64 } => v,
+            };
+            let b = tokio::select! {
+                biased;
+                v = async { 30i64 } => v,
+                v = async { 40i64 } => v,
+                v = async { 50i64 } => v,
+            };
+            scenario("select_biased", a * 100 + b);
+        }
+        // select cell shape: faster branch wins
+        {
+            let (winner, value) = tokio::select! {
+                v = async { sleep(Duration::from_millis(30)).await; 11i64 } => (0i64, v),
+                v = async { sleep(Duration::from_millis(5)).await; 22i64 } => (1i64, v),
+            };
+            scenario("select_cell", winner * 100 + value);
+        }
+        // join! cell shape: all branches complete
+        {
+            let (a, b, c) = tokio::join!(
+                async { sleep(Duration::from_millis(20)).await; 3i64 },
+                async { sleep(Duration::from_millis(5)).await; 4i64 },
+                async { sleep(Duration::from_millis(10)).await; 5i64 },
+            );
+            scenario("join_cell", a * 100 + b * 10 + c);
+        }
+        // task_local! scope across await + nesting
+        {
+            let v = ORACLE_TL
+                .scope(7i64, async {
+                    sleep(Duration::from_millis(5)).await;
+                    let g1 = ORACLE_TL.get();
+                    let g2 = ORACLE_TL
+                        .scope(9i64, async {
+                            tokio::task::yield_now().await;
+                            ORACLE_TL.get()
+                        })
+                        .await;
+                    let g3 = ORACLE_TL.get();
+                    g1 * 1000 + g2 * 100 + g3 * 10
+                })
+                .await;
+            let unset = if ORACLE_TL.try_with(|x| *x).is_err() { 1 } else { 0 };
+            scenario("task_local_scope", v + unset);
+        }
+        // coop budget arithmetic mirror: tokio::task::coop
+        // is unstable (tokio_unstable) upstream, so the
+        // oracle mirrors the documented consume/restore
+        // arithmetic, not the API surface.
+        {
+            let mut remaining = 5i64;
+            let consume = |remaining: &mut i64, n: i64| -> i64 {
+                if *remaining >= n {
+                    *remaining -= n;
+                    1
+                } else {
+                    *remaining = 0;
+                    0
+                }
+            };
+            let a = consume(&mut remaining, 3);
+            let b = consume(&mut remaining, 3);
+            let restored = 5 - remaining;
+            remaining = 5;
+            scenario("coop_budget", a * 1000 + b * 100 + restored * 10 + remaining);
+        }
+        // TcpStream peek + ready
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                stream.write_all(&[65u8, 66]).await.unwrap();
+                sleep(Duration::from_millis(200)).await;
+            });
+            let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let ready = client.ready(Interest::READABLE).await.unwrap();
+            let mask_bit = if ready.is_readable() { 1 } else { 0 };
+            let mut one = [0u8; 1];
+            let pn1 = client.peek(&mut one).await.unwrap();
+            assert_eq!(pn1, 1);
+            let peeked = one[0] as i64;
+            // second byte may not have arrived with the
+            // first peek; wait for both via peek loop
+            let mut buf = [0u8; 8];
+            let mut pn = 0usize;
+            for _ in 0..100 {
+                pn = client.peek(&mut buf).await.unwrap();
+                if pn >= 2 {
+                    break;
+                }
+                sleep(Duration::from_millis(5)).await;
+            }
+            let sum: i64 = buf[..pn].iter().map(|b| *b as i64).sum();
+            let mut read_buf = [0u8; 2];
+            client.read_exact(&mut read_buf).await.unwrap();
+            assert_eq!(read_buf, [65u8, 66]);
+            server.await.unwrap();
+            scenario(
+                "tcp_peek_ready",
+                peeked * 100000 + pn as i64 * 10000 + sum * 10 + mask_bit,
+            );
+        }
+        // fs watch: Tokio has no fs watch; raw libc
+        // inotify, same attempt/expectation as Pirbaba.
+        {
+            let dir = "tokio-step12-watch";
+            let _ = std::fs::remove_dir_all(dir);
+            std::fs::create_dir_all(dir).unwrap();
+            let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+            assert!(fd >= 0, "inotify_init1");
+            let cdir = std::ffi::CString::new(dir).unwrap();
+            let wd = unsafe {
+                libc::inotify_add_watch(fd, cdir.as_ptr(), libc::IN_CREATE | libc::IN_CLOSE_WRITE)
+            };
+            assert!(wd > 0, "inotify_add_watch");
+            std::fs::write(format!("{dir}/f.txt"), b"x").unwrap();
+            let mut create_seen = 0i64;
+            let mut close_seen = 0i64;
+            let mut buf = [0u8; 4096];
+            for _ in 0..100 {
+                let n = unsafe {
+                    libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len())
+                };
+                if n >= 16 {
+                    let mut pos = 0usize;
+                    while pos + 16 <= n as usize {
+                        let mask = u32::from_ne_bytes([
+                            buf[pos + 4],
+                            buf[pos + 5],
+                            buf[pos + 6],
+                            buf[pos + 7],
+                        ]);
+                        let name_len = u32::from_ne_bytes([
+                            buf[pos + 12],
+                            buf[pos + 13],
+                            buf[pos + 14],
+                            buf[pos + 15],
+                        ]) as usize;
+                        if mask & libc::IN_CREATE != 0 {
+                            create_seen = 1;
+                        }
+                        if mask & libc::IN_CLOSE_WRITE != 0 {
+                            close_seen = 1;
+                        }
+                        pos += 16 + name_len;
+                    }
+                }
+                if create_seen + close_seen == 2 {
+                    break;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+            unsafe { libc::close(fd) };
+            let _ = std::fs::remove_dir_all(dir);
+            scenario("fs_watch", create_seen * 10 + close_seen);
         }
     });
 }

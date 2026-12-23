@@ -4,7 +4,7 @@ byabohar tokio;
 // Demo: Tokio-shaped Step 1 core in Pirbaba — runtime,
 // spawn, sleep ordering, mpsc, mutex, timeout.
 // Expected output:
-// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506 dns6=1 spaused=100 line=205 down=42 udpopt=8 dirall=1 envrm=522
+// demo: spawn=22 order=231 mpsc=15 mutex=42 timeout=-1 unbounded=15 udp=42 copy=360 process=219 semmany=3 buf=42 split=42 paused=500 guard=42 afd=42 tcp6=42 env=506 dns6=1 spaused=100 line=205 down=42 udpopt=8 dirall=1 envrm=522 udpsplit=42 sel=10 join=7 local=9 coop=5
 ekshathe kaj add_later(x: songkhya) -> songkhya {
   dhoro y: songkhya = opekkha tokio_ready(x + 1);
   ferot y * 2;
@@ -243,6 +243,19 @@ kaj mul() -> songkhya {
   dhoro udp_a11_c: songkhya = tokio_udp_close(udp_a11);
   dhoro udp_b11_c: songkhya = tokio_udp_close(udp_b11);
   dhoro child9_exit: songkhya = tokio_block_on(tokio_child_wait(child9));
+  dhoro sel_v: songkhya = tokio_block_on(tokio_select2_biased(tokio_ready(10), tokio_ready(20)));
+  dhoro join12: songkhya = tokio_join2_new();
+  dhoro join12_a: songkhya = tokio_join_complete(join12, 0, 3);
+  dhoro join12_b: songkhya = tokio_join_complete(join12, 1, 4);
+  dhoro join_v: songkhya = tokio_join_value(join12, 0) + tokio_join_value(join12, 1);
+  dhoro local12: songkhya = tokio_task_local_new();
+  dhoro local12_b: songkhya = tokio_task_local_scope_begin(local12, 9);
+  dhoro local_v: songkhya = tokio_task_local_get(local12);
+  dhoro local12_e: songkhya = tokio_task_local_scope_end(local12);
+  dhoro coop12: songkhya = tokio_coop_new(5);
+  dhoro coop12_c: songkhya = tokio_coop_consume(coop12, 5);
+  dhoro coop12_r: songkhya = tokio_coop_restore(coop12);
+  dhoro coop_v: songkhya = tokio_coop_remaining(coop12);
   dhoro a: songkhya = chhapao("demo: spawn=");
   dhoro b: songkhya = songkhya_chhapao(spawn_v);
   dhoro c: songkhya = chhapao(" order=");
@@ -293,6 +306,14 @@ kaj mul() -> songkhya {
   dhoro aw: songkhya = songkhya_chhapao(envrm_v);
   dhoro ax: songkhya = chhapao(" udpsplit=");
   dhoro ay: songkhya = songkhya_chhapao(udpsplit_v);
+  dhoro az: songkhya = chhapao(" sel=");
+  dhoro ba: songkhya = songkhya_chhapao(sel_v);
+  dhoro bb: songkhya = chhapao(" join=");
+  dhoro bc: songkhya = songkhya_chhapao(join_v);
+  dhoro bd: songkhya = chhapao(" local=");
+  dhoro be: songkhya = songkhya_chhapao(local_v);
+  dhoro bf: songkhya = chhapao(" coop=");
+  dhoro bg: songkhya = songkhya_chhapao(coop_v);
   dhoro q: songkhya = chhapao_line("");
   ferot 0;
 }

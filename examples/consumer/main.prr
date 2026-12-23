@@ -4,7 +4,7 @@ byabohar tokio;
 // Consumer proof: a downstream program using pirbaba-tokio
 // as a path dependency, exactly as an external user would.
 // Expected output:
-// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1 opts=42 guard=42 dns6=1 spaused=100 down=42 perm=416 cflags=513 udpttl=7 uidok=1
+// consumer: oneshot=7 notify=1 semaphore=1 elapsed_ok=1 watch=42 duplex=42 dns=1 process=0 buf=42 paused=1 opts=42 guard=42 dns6=1 spaused=100 down=42 perm=416 cflags=513 udpttl=7 uidok=1 udpsplit=2 sel=10 join=9
 ekshathe kaj wait_all(os: songkhya, nt: songkhya, sem: songkhya) -> songkhya {
   dhoro v: songkhya = opekkha tokio_oneshot_recv(os);
   dhoro n: songkhya = opekkha tokio_notify_notified(nt);
@@ -111,6 +111,11 @@ kaj mul() -> songkhya {
   dhoro udp_pair11: songkhya = tokio_udp_split(udp11);
   dhoro udpsplit_v: songkhya = tokio_split_is_read_half(tokio_udp_split_recv_half(udp_pair11)) + tokio_split_is_write_half(tokio_udp_split_send_half(udp_pair11));
   dhoro udp11_c: songkhya = tokio_udp_close(udp11);
+  dhoro sel_v: songkhya = tokio_block_on(tokio_select3_biased(tokio_ready(10), tokio_ready(20), tokio_ready(30)));
+  dhoro join12: songkhya = tokio_join2_new();
+  dhoro join12_a: songkhya = tokio_join_complete(join12, 0, 3);
+  dhoro join12_b: songkhya = tokio_join_complete(join12, 1, 4);
+  dhoro join_v: songkhya = tokio_block_on(tokio_join_wait(join12)) + tokio_join_value(join12, 0) + tokio_join_value(join12, 1);
   dhoro slept: songkhya = tokio_block_on(tokio_sleep(20));
   dhoro bodlano elapsed_ok: songkhya = 0;
   jodi tokio_elapsed_ms(t0) >= 10 { elapsed_ok = 1; }
@@ -154,6 +159,10 @@ kaj mul() -> songkhya {
   dhoro ao: songkhya = songkhya_chhapao(uidok_v);
   dhoro ap: songkhya = chhapao(" udpsplit=");
   dhoro aq: songkhya = songkhya_chhapao(udpsplit_v);
+  dhoro ar: songkhya = chhapao(" sel=");
+  dhoro as12: songkhya = songkhya_chhapao(sel_v);
+  dhoro at: songkhya = chhapao(" join=");
+  dhoro au: songkhya = songkhya_chhapao(join_v);
   dhoro o: songkhya = chhapao_line("");
   ferot 0;
 }

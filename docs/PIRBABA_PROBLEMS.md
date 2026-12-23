@@ -670,3 +670,47 @@ sharing oracle-checked for echo values); multicast
 delivery scenario agreed exactly with the oracle on
 the CI runner (compare script does not expose the
 value, so delivery itself is not claimed here).
+
+## TK16 — no task identity/context in the executor
+(found Step 12, 2026-12-23, pirbaba-tokio)
+
+Tokio `task_local!` is per-task storage: a value set
+in `scope` is visible across awaits in that task,
+invisible to other tasks, and access outside a scope
+panics. Pirbaba 0.13.1's executor exposes no task id,
+no current-task handle, and no per-task context slot,
+so a task-local can only be a shared cell: every task
+sees the same value, and a spawned child inherits
+whatever the parent last set. Minimal shape of the
+gap:
+
+```pirbaba
+// want: per-task; got: one shared cell for all tasks
+dhoro tl: songkhya = tokio_task_local_new();
+dhoro b: songkhya = tokio_task_local_scope_begin(tl, 7);
+// a spawned task reading tl here sees 7 — in Tokio
+// task_local! it would see its own (unset) value.
+```
+
+Ask: a task-context API in the executor — e.g.
+`task_id() -> i64` plus a per-task i64 slot
+(`task_context_get/set`), or scoped context
+inheritance rules on spawn. Until then pirbaba-tokio's
+task_local is a documented shared-cell divergence.
+Same root also blocks coop budget being per-task
+(Tokio's budget is per-task; ours is a shared cell)
+and any `tokio::task::id()` equivalent.
+
+## Step 12 note (2026-12-23)
+
+Macros shape (select!/join! cell forms + biased
+select over bachai2/3/4 — earliest arm wins ties,
+matching `select! biased;`; Tokio's default random
+order is inexpressible, TK2), task_local cell (TK16
+above), coop budget cell (Tokio coop is unstable
+upstream; oracle mirrors the arithmetic), TcpStream
+peek (MSG_PEEK) + ready(interest) mask forms, fs
+inotify watch shape (extension — Tokio has no fs
+watch; oracle is raw libc inotify), bench harness
+now median-of-3 runs per side. No other new problem
+faced; TK17 not filed.
