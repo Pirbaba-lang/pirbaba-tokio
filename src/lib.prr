@@ -206,11 +206,16 @@ kaj tokio_runtime_sleep(rt: &Runtime, ms: songkhya) -> Bhabishyat<songkhya> {
   }
   ferot tokio_sleep(ms);
 }
-kaj tokio_runtime_timeout(rt: &Runtime, ms: songkhya, fut: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
-  jodi tk_w(rt.st, 6) != 0 {
-    ferot tokio_time_paused_timeout(tk_w(rt.st, 6), ms, fut);
+ekshathe kaj tk_runtime_timeout_arm(clock: songkhya, ms: songkhya) -> songkhya {
+  jodi clock != 0 {
+    dhoro z: songkhya = opekkha tokio_time_paused_sleep(clock, ms);
+    ferot -1;
   }
-  ferot tokio_timeout(ms, fut);
+  dhoro y: songkhya = opekkha ghumo(ms);
+  ferot -1;
+}
+kaj tokio_runtime_timeout(rt: &Runtime, ms: songkhya, fut: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
+  ferot bachai2(fut, tk_runtime_timeout_arm(tk_w(rt.st, 6), ms));
 }
 // Paused interval on the runtime clock, 0 when the
 // runtime has no clock.
