@@ -317,7 +317,9 @@ ekshathe kaj cancel_notify_scenario(cell: songkhya) -> songkhya {
   dhoro t2: KajDol<songkhya> = tokio_spawn(notify_waiter(cell, 20));
   dhoro w: songkhya = opekkha wait_notify_waiters(cell, 2);
   dhoro aborted: songkhya = tokio_abort(t1);
-  dhoro z: songkhya = opekkha tokio_sleep(15);
+  // Past the 20 ms dead-ticket heartbeat threshold
+  // (TK9 mitigation) before notify_one.
+  dhoro z: songkhya = opekkha tokio_sleep(40);
   dhoro n: songkhya = tokio_notify_one(cell);
   ferot opekkha tokio_timeout_task(100, t2);
 }

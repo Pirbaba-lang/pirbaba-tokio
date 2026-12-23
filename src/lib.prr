@@ -73,15 +73,15 @@ kaj tk_buf(words: songkhya) -> songkhya {
 }
 
 // Cancellation guard (Step 4): a droppable local held
-// across the await in notify/barrier waits. On normal
-// wake it is disarmed (ticket = -1); if the task is
-// aborted while waiting, its drop deregisters the
-// ticket/arrival so no wakeup is lost (Tokio cancel
-// semantics). Whether async-local drops run on abort is
-// undocumented in 0.13.1 (TK9) — CI scenario
-// cancel_notify proves it one way or the other; the
-// explicit tokio_notify_cancel / tokio_barrier_cancel
-// APIs are the documented workaround either way.
+// across the await in notify/barrier waits, disarmed
+// (ticket = -1) on normal wake. CI run 51275296928
+// proved its drop does NOT run when the task is aborted
+// while waiting (cancel_notify timed out, waiters
+// leaked) — async-local drop-on-cancel does not happen
+// in 0.13.1 (TK9). Notify therefore also heartbeats
+// waiters and notify_one skips stale (dead) tickets;
+// barrier relies on explicit tokio_barrier_cancel. The
+// guard stays so the shape is correct if TK9 is fixed.
 // kind: 1 = notify ticket, 2 = barrier generation.
 kathamo TkWaitGuard { cell: songkhya, ticket: songkhya, kind: songkhya }
 bastobayon FeleDao jonno TkWaitGuard {
@@ -354,7 +354,10 @@ ekshathe kaj tokio_mpsc_recv(cell: songkhya) -> songkhya {
 // ============================================================
 // sync::Notify — cell words: 0 permit, 1 broadcast
 // generation, 2 waiters, 3 next ticket, 4 served ticket,
-// 5 cancelled-ticket ring ptr (256 slots, Step 4).
+// 5 cancelled-ticket ring ptr (256 slots, Step 4),
+// 6 waiter heartbeat ring ptr (last poll ms per ticket;
+// notify_one skips tickets stale > 20 ms as dead —
+// abort deregistration mitigation, TK9).
 // notify_one wakes exactly the oldest live waiter (FIFO
 // ticket, cancelled tickets skipped — fairness kept
 // after cancellation) or stores a permit when nobody is
@@ -366,8 +369,9 @@ ekshathe kaj tokio_mpsc_recv(cell: songkhya) -> songkhya {
 // abort-while-waiting deregisters too (TK9).
 // ============================================================
 kaj tokio_notify_new() -> songkhya {
-  dhoro cell: songkhya = tk_buf(6);
+  dhoro cell: songkhya = tk_buf(7);
   dhoro a: songkhya = tk_wset(cell, 5, tk_buf(256));
+  dhoro b: songkhya = tk_wset(cell, 6, tk_buf(256));
   ferot cell;
 }
 kaj tokio_notify_permit(cell: songkhya) -> songkhya { ferot tk_w(cell, 0); }
@@ -378,7 +382,34 @@ kaj tk_notify_cancelled(cell: songkhya, ticket: songkhya) -> songkhya {
 kaj tokio_notify_one(cell: songkhya) -> songkhya {
   jodi tk_w(cell, 2) > 0 {
     dhoro bodlano t: songkhya = tk_w(cell, 4);
-    jotokkhon tk_notify_cancelled(cell, t) == 1 { t = t + 1; }
+    dhoro now: songkhya = tokio_instant_now_ms();
+    dhoro bodlano scanning: songkhya = 1;
+    jotokkhon scanning == 1 {
+      jodi t >= tk_w(cell, 3) { scanning = 0; }
+      jodi scanning == 1 {
+        dhoro bodlano acted: songkhya = 0;
+        jodi tk_notify_cancelled(cell, t) == 1 {
+          t = t + 1;
+          acted = 1;
+        }
+        jodi acted == 0 {
+          jodi now - tk_w(tk_w(cell, 6), t % 256) > 20 {
+            // Dead waiter (aborted, guard drop never
+            // ran, TK9): deregister so the wakeup is
+            // not lost on its ticket.
+            dhoro a: songkhya = tk_wset(tk_w(cell, 5), t % 256, 1);
+            dhoro b: songkhya = tk_wset(cell, 2, tk_w(cell, 2) - 1);
+            t = t + 1;
+            acted = 1;
+          }
+        }
+        jodi acted == 0 { scanning = 0; }
+      }
+    }
+    jodi tk_w(cell, 2) <= 0 {
+      dhoro s: songkhya = tk_wset(cell, 4, t);
+      ferot tk_wset(cell, 0, 1);
+    }
     ferot tk_wset(cell, 4, t + 1);
   }
   ferot tk_wset(cell, 0, 1);
@@ -398,6 +429,7 @@ kaj tokio_notify_register(cell: songkhya) -> songkhya {
   dhoro b: songkhya = tk_wset(cell, 3, ticket + 1);
   dhoro d: songkhya = tk_wset(cell, 2, tk_w(cell, 2) + 1);
   dhoro e: songkhya = tk_wset(tk_w(cell, 5), ticket % 256, 0);
+  dhoro f: songkhya = tk_wset(tk_w(cell, 6), ticket % 256, tokio_instant_now_ms());
   ferot ticket;
 }
 // 1 deregistered, 0 already woken/cancelled/permit.
@@ -421,6 +453,7 @@ ekshathe kaj tokio_notify_wait_ticket(cell: songkhya, ticket: songkhya) -> songk
       dhoro d: songkhya = tk_wset(cell, 2, tk_w(cell, 2) - 1);
       ferot 1;
     }
+    dhoro h: songkhya = tk_wset(tk_w(cell, 6), ticket % 256, tokio_instant_now_ms());
     dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot 0;

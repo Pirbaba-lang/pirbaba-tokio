@@ -331,12 +331,18 @@ ekshathe kaj notified(cell: songkhya) -> songkhya {
 Expected: documented guarantee either way — drops of
 async locals run on cancel/select-loser abandonment
 (like Rust future drop), or an explicit cancellation
-hook. Actual: undocumented in 0.13.1; Step 4 ships the
-guard plus explicit `tokio_notify_cancel` /
-`tokio_barrier_cancel` register+cancel APIs as the
-workaround that does not depend on the guarantee, and
-the `cancel_notify` oracle scenario measures the abort
-path in CI.
+hook. Actual: undocumented in 0.13.1, and CI run
+51275296928 proved the drop does NOT run on abort:
+`cancel_notify` timed out (-1, want 20) and the
+waiter count leaked at 2 (PASS 168/170, everything
+else green). Workaround shipped: explicit
+`tokio_notify_cancel` / `tokio_barrier_cancel`
+register+cancel APIs, plus a Notify waiter heartbeat —
+`notify_one` deregisters head tickets whose heartbeat
+is stale > 20 ms (dead waiter) so the wakeup reaches
+the next live waiter; a live waiter stalled > 20 ms
+could be falsely deregistered, which is the named
+divergence. Barrier abort still needs explicit cancel.
 Ask: document (and guarantee) drop-on-cancel for
 async locals, or provide a cancellation cleanup hook.
 

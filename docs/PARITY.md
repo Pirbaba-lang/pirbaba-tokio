@@ -52,7 +52,7 @@ cases PASS 126/126, oracle 49 exact + 1 divergence.
 | mpsc unbounded | i64 only; growable ring, sender-count close; no WeakSender |
 | watch | i64 only; seen-version user-held; no Sender/Receiver types, no `borrow_and_update` marking |
 | broadcast | i64 only; cursor user-held; send returns receiver count, subscribe/drop counted, lagged recv = -2, closed recv = -1; no Receiver type |
-| Notify | permit/FIFO notify_one/notify_waiters, register+cancel ticket (cancelled tickets skipped, fairness kept); poll-sleep (1 ms) waiting (TK2), no `Notified` future type |
+| Notify | permit/FIFO notify_one/notify_waiters, register+cancel ticket (cancelled/dead tickets skipped via 20 ms heartbeat, fairness kept; TK9); poll-sleep (1 ms) waiting (TK2), no `Notified` future type |
 | Mutex | i64 value only; explicit unlock, no RAII guard (TK3); fairness not guaranteed |
 | RwLock | i64 only; explicit unlocks; fairness/writer-preference not guaranteed |
 | Semaphore | acquire/try/release/close; no permits RAII, no acquire_many |
