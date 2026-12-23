@@ -30,7 +30,7 @@ oracle 23 scenarios exact + 1 asserted divergence
 | Instant elapsed | monotonic ms, elapsed >= slept |
 | sleep_until | deadline ms, oracle-checked |
 | Barrier | exactly one leader, all released |
-| OnceCell wait | yields value once set |
+| OnceCell wait | yields value once set (SetOnce-shaped; tokio OnceCell itself has no wait) |
 | LocalSet spawn/run_until | current-thread (only semantics available) |
 
 ## PARTIAL (16)

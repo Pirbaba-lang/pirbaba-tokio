@@ -300,7 +300,9 @@ fn main() {
         // oncecell get_or_init / wait
         let oc = OnceCell::new();
         scenario("oncecell_get_or_init", *oc.get_or_init(|| async { 7 }).await);
-        scenario("oncecell_wait", *oc.wait().await);
+        // tokio OnceCell has no wait() (that is SetOnce);
+        // value-after-init is the comparable scenario.
+        scenario("oncecell_wait", *oc.get().unwrap());
         // localset_spawn (value only; LocalSet itself is
         // exercised outside block_on in real Tokio, here the
         // spawned computation is the scenario)
