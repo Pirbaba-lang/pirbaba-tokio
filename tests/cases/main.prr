@@ -1121,12 +1121,13 @@ kaj mul() -> songkhya {
   dhoro fbuf6_p1: songkhya = tokio_io_buf_push_byte(fbuf6_w, 20);
   dhoro fbuf6_p2: songkhya = tokio_io_buf_push_byte(fbuf6_w, 22);
   dhoro fbuf6_wn: songkhya = tokio_block_on(tokio_io_write_all_buf(TOKIO_IO_FS, fbuf6, fbuf6_w));
-  dhoro fbuf6_seek: songkhya = tokio_fs_seek(fbuf6, 0);
+  dhoro fbuf6_wc: songkhya = tokio_fs_close(fbuf6);
+  dhoro fbuf6_g: songkhya = tokio_fs_open("tokio-step6-buf.txt");
   dhoro fbuf6_r: songkhya = tokio_io_buf_new(2);
-  dhoro fbuf6_rn: songkhya = tokio_block_on(tokio_io_read_exact_buf(TOKIO_IO_FS, fbuf6, fbuf6_r));
+  dhoro fbuf6_rn: songkhya = tokio_block_on(tokio_io_read_exact_buf(TOKIO_IO_FS, fbuf6_g, fbuf6_r));
   dhoro v_fbuf6: songkhya = scenario("io_buf_fs_exact", tokio_io_buf_sum(fbuf6_r) * 10 + tokio_io_buf_len(fbuf6_r));
   total = total + 1; pass = pass + eq_num("io_buf_fs_exact", v_fbuf6, 422);
-  dhoro fbuf6_c: songkhya = tokio_fs_close(fbuf6);
+  dhoro fbuf6_c: songkhya = tokio_fs_close(fbuf6_g);
   dhoro fbuf6_rm: songkhya = tokio_fs_remove("tokio-step6-buf.txt");
   // ---- Step 6: split halves ----
   dhoro dup6e: songkhya = tokio_duplex_new(8);
