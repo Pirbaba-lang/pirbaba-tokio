@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 — Step 2: time + sync widening (2026-12-23)
+
+- time: `interval` (first tick immediate, missed ticks
+  skipped), `sleep_until`, `timeout_at`.
+- sync: `watch`, `broadcast` (lag counted), `RwLock`,
+  `Barrier` (one leader), `OnceCell`.
+- `LocalSet` handle, metrics-lite counted
+  spawn/block_on/abort.
+- Trimmed, not faked: `spawn_blocking` (TK6) and
+  `JoinSet` (TK1) — see docs/PARITY.md.
+- Cases and oracle scenarios widened accordingly;
+  Step 1 verdict was CI run 51270319119 green,
+  PASS 53/53, oracle 23 exact + 1 divergence.
+- New Pirbaba problem TK6 logged for the creator chat.
+
 ## 0.1.0 — Step 1 core (2026-12-23)
 
 First slice of the Tokio 1.55.0 copy in Pirbaba, on

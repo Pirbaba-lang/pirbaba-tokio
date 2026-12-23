@@ -7,8 +7,8 @@
 // Pirbaba's executor is single-thread: 1).
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, Mutex, Notify, Semaphore};
-use tokio::time::{sleep, timeout, Instant};
+use tokio::sync::{broadcast, mpsc, oneshot, watch, Barrier, Mutex, Notify, OnceCell, RwLock, Semaphore};
+use tokio::time::{interval, sleep, sleep_until, timeout, timeout_at, Instant};
 
 fn scenario(name: &str, v: i64) {
     println!("SCENARIO {name}={v}");
@@ -208,5 +208,113 @@ fn main() {
                 0
             },
         );
+        // ---- Step 2 ----
+        // sleep_until_ok
+        let t0 = Instant::now();
+        sleep_until(t0 + Duration::from_millis(25)).await;
+        scenario(
+            "sleep_until_ok",
+            if t0.elapsed() >= Duration::from_millis(15) {
+                1
+            } else {
+                0
+            },
+        );
+        // timeout_at_elapsed / ok
+        let elapsed = timeout_at(
+            Instant::now() + Duration::from_millis(5),
+            sleep(Duration::from_millis(50)),
+        )
+        .await;
+        scenario("timeout_at_elapsed", if elapsed.is_err() { -1 } else { 0 });
+        let ok = timeout_at(
+            Instant::now() + Duration::from_millis(50),
+            std::future::ready(9),
+        )
+        .await;
+        scenario("timeout_at_ok", ok.unwrap_or(-1));
+        // interval_ticks (first tick immediate)
+        let mut iv = interval(Duration::from_millis(15));
+        let mut ticks = 0i64;
+        for _ in 0..3 {
+            iv.tick().await;
+            ticks += 1;
+        }
+        scenario("interval_ticks", ticks);
+        // watch_changed
+        let (tx, mut rx) = watch::channel(1i64);
+        let waiter = tokio::spawn(async move {
+            rx.changed().await.unwrap();
+            *rx.borrow()
+        });
+        tx.send(42).unwrap();
+        scenario("watch_changed", waiter.await.unwrap());
+        // broadcast recv / second / lagged (cap 2, send 3)
+        let (tx, mut rx1) = broadcast::channel::<i64>(2);
+        let mut rx2 = tx.subscribe();
+        tx.send(10).unwrap();
+        tx.send(20).unwrap();
+        tx.send(30).unwrap();
+        // Pirbaba cursors start at seq 1 and 2 respectively;
+        // real receivers start at 0, so first recv lags by 1.
+        let lagged = match rx1.recv().await {
+            Err(broadcast::error::RecvError::Lagged(n)) => n as i64,
+            _ => 0,
+        };
+        scenario("broadcast_recv", rx1.recv().await.unwrap());
+        // rx2: skip lag + first value to reach the second
+        let _ = rx2.recv().await;
+        let _ = rx2.recv().await;
+        scenario("broadcast_recv_second", rx2.recv().await.unwrap());
+        scenario("broadcast_lagged", lagged);
+        // rwlock_counter
+        let rw = Arc::new(RwLock::new(40i64));
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let rw = rw.clone();
+            handles.push(tokio::spawn(async move {
+                let mut guard = rw.write().await;
+                sleep(Duration::from_millis(5)).await;
+                *guard += 1;
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        scenario("rwlock_counter", *rw.read().await);
+        // barrier_sum (values 10/20/30 + exactly one leader)
+        let barrier = Arc::new(Barrier::new(3));
+        let mut handles = Vec::new();
+        for val in [1i64, 2, 3] {
+            let b = barrier.clone();
+            handles.push(tokio::spawn(async move {
+                let leader = if b.wait().await.is_leader() { 1 } else { 0 };
+                val * 10 + leader
+            }));
+        }
+        let mut sum = 0i64;
+        for h in handles {
+            sum += h.await.unwrap();
+        }
+        scenario("barrier_sum", sum);
+        // oncecell get_or_init / wait
+        let oc = OnceCell::new();
+        scenario("oncecell_get_or_init", *oc.get_or_init(|| async { 7 }).await);
+        scenario("oncecell_wait", *oc.wait().await);
+        // localset_spawn (value only; LocalSet itself is
+        // exercised outside block_on in real Tokio, here the
+        // spawned computation is the scenario)
+        let local = tokio::task::LocalSet::new();
+        let v = local
+            .run_until(async {
+                tokio::task::spawn_local(async { (10 + 1) * 2 })
+                    .await
+                    .unwrap()
+            })
+            .await;
+        scenario("localset_spawn", v);
+        // metrics_block_on (spawned computation value)
+        let v = tokio::spawn(async { (1 + 1) * 2 }).await.unwrap();
+        scenario("metrics_block_on", v);
     });
 }

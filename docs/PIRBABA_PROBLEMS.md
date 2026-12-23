@@ -157,3 +157,33 @@ call.) Expected: `std` monotonic `now_ms()` (and
 ideally wall clock) in all three spellings.
 Workaround: raw syscall in `tokio_instant_now_ms`.
 Ask: add std clock; every timeout/deadline user needs it.
+
+## Step 2
+
+### TK6 — spawn_blocking with a user closure is inexpressible; thread workers reject fn values
+
+Severity: medium (blocks a whole Tokio API area).
+
+Tokio `task::spawn_blocking(|| ...)` runs a user closure
+on a blocking thread pool. Pirbaba thread workers reject
+closures/fn values (LANGUAGE.md thread section), so a
+library cannot accept the user's work as a value:
+
+```pirbaba
+kaj tokio_spawn_blocking(f: kaj(songkhya) -> songkhya, arg: songkhya) -> songkhya {
+  ferot suta_chalu(f, arg);
+}
+```
+
+Expected: fn value accepted as thread worker (with
+Send-style checks), result joinable/awaitable.
+Actual: worker must be a named fn at the call site, so
+only the end user can spawn their own named worker —
+no library-level spawn_blocking, and no JoinSet either
+(tasks cannot be stored, TK1), so neither is faked in
+Step 2. Same root limits OnceCell::get_or_init to a
+value argument instead of an init closure.
+Workaround: none at library level; documented in
+docs/PARITY.md MISSING.
+Ask: fn-value/closure thread workers with capture checks,
+or a blocking-pool builtin taking a fn value.

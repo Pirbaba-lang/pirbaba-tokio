@@ -136,6 +136,42 @@ ekshathe kaj yield_sum(n: songkhya) -> songkhya {
   ferot sum;
 }
 
+ekshathe kaj interval_three(cell: songkhya) -> songkhya {
+  dhoro a: songkhya = opekkha tokio_interval_tick(cell);
+  dhoro b: songkhya = opekkha tokio_interval_tick(cell);
+  dhoro c: songkhya = opekkha tokio_interval_tick(cell);
+  ferot c;
+}
+ekshathe kaj watch_waiter(cell: songkhya, seen: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_watch_changed(cell, seen);
+  ferot tokio_watch_value(cell);
+}
+ekshathe kaj rwlock_writer(cell: songkhya) -> songkhya {
+  dhoro v: songkhya = opekkha tokio_rwlock_write(cell);
+  dhoro z: songkhya = opekkha tokio_sleep(5);
+  dhoro u: songkhya = tokio_rwlock_write_unlock(cell, v + 1);
+  ferot v + 1;
+}
+ekshathe kaj rwlock_scenario(cell: songkhya) -> songkhya {
+  dhoro t1: KajDol<songkhya> = tokio_spawn(rwlock_writer(cell));
+  dhoro t2: KajDol<songkhya> = tokio_spawn(rwlock_writer(cell));
+  dhoro a: songkhya = opekkha t1;
+  dhoro b: songkhya = opekkha t2;
+  ferot tokio_rwlock_value(cell);
+}
+ekshathe kaj barrier_member(cell: songkhya, v: songkhya) -> songkhya {
+  dhoro leader: songkhya = opekkha tokio_barrier_wait(cell);
+  ferot v * 10 + leader;
+}
+ekshathe kaj barrier_scenario(cell: songkhya) -> songkhya {
+  dhoro t1: KajDol<songkhya> = tokio_spawn(barrier_member(cell, 1));
+  dhoro t2: KajDol<songkhya> = tokio_spawn(barrier_member(cell, 2));
+  dhoro t3: KajDol<songkhya> = tokio_spawn(barrier_member(cell, 3));
+  dhoro a: songkhya = opekkha t1;
+  dhoro b: songkhya = opekkha t2;
+  dhoro c: songkhya = opekkha t3;
+  ferot a + b + c;
+}
 kaj mul() -> songkhya {
   dhoro bodlano pass: songkhya = 0;
   dhoro bodlano total: songkhya = 0;
@@ -280,6 +316,89 @@ kaj mul() -> songkhya {
   dhoro os4: songkhya = টোকিও_ওয়ানশট_নতুন();
   dhoro os4s: songkhya = টোকিও_ওয়ানশট_পাঠাও(os4, 4);
   total = total + 1; pass = pass + eq_num("bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_ওয়ানশট_পাও(os4)), 4);
+
+  // ---- Step 2 ----
+  // sleep_until a near deadline
+  dhoro su_t0: songkhya = tokio_instant_now_ms();
+  dhoro su: songkhya = tokio_block_on(tokio_sleep_until(su_t0 + 25));
+  dhoro bodlano su_ok: songkhya = 0;
+  jodi tokio_elapsed_ms(su_t0) >= 15 { su_ok = 1; }
+  dhoro v_su: songkhya = scenario("sleep_until_ok", su_ok);
+  total = total + 1; pass = pass + eq_num("sleep_until_ok", v_su, 1);
+  // timeout_at elapsed / ok
+  dhoro v_ta: songkhya = scenario("timeout_at_elapsed", tokio_block_on(tokio_timeout_at(tokio_instant_now_ms() + 5, tokio_sleep(50))));
+  total = total + 1; pass = pass + eq_num("timeout_at_elapsed", v_ta, -1);
+  dhoro v_ta2: songkhya = scenario("timeout_at_ok", tokio_block_on(tokio_timeout_at(tokio_instant_now_ms() + 50, tokio_ready(9))));
+  total = total + 1; pass = pass + eq_num("timeout_at_ok", v_ta2, 9);
+  // interval: first tick immediate, 3 ticks counted
+  dhoro iv: songkhya = tokio_interval_new(15);
+  dhoro v_iv: songkhya = scenario("interval_ticks", tokio_block_on(interval_three(iv)));
+  total = total + 1; pass = pass + eq_num("interval_ticks", v_iv, 3);
+  total = total + 1; pass = pass + eq_num("interval_period", tokio_interval_period(iv), 15);
+  // watch changed wakes with new value
+  dhoro wc: songkhya = tokio_watch_new(1);
+  dhoro wc_task: KajDol<songkhya> = tokio_spawn(watch_waiter(wc, 0));
+  dhoro wc_send: songkhya = tokio_watch_send(wc, 42);
+  dhoro v_wc: songkhya = scenario("watch_changed", tokio_block_on_task(wc_task));
+  total = total + 1; pass = pass + eq_num("watch_changed", v_wc, 42);
+  total = total + 1; pass = pass + eq_num("watch_version", tokio_watch_version(wc), 1);
+  total = total + 1; pass = pass + eq_num("watch_has_changed_old", tokio_watch_has_changed(wc, 0), 1);
+  total = total + 1; pass = pass + eq_num("watch_has_changed_current", tokio_watch_has_changed(wc, 1), 0);
+  // broadcast: two cursors read the same stream; lag counted
+  dhoro bc: songkhya = tokio_broadcast_new(2);
+  dhoro bc_s0: songkhya = tokio_broadcast_send(bc, 10);
+  dhoro bc_s1: songkhya = tokio_broadcast_send(bc, 20);
+  dhoro bc_s2: songkhya = tokio_broadcast_send(bc, 30);
+  dhoro v_bc: songkhya = scenario("broadcast_recv", tokio_block_on(tokio_broadcast_recv(bc, 1)));
+  total = total + 1; pass = pass + eq_num("broadcast_recv", v_bc, 20);
+  dhoro v_bc2: songkhya = scenario("broadcast_recv_second", tokio_block_on(tokio_broadcast_recv(bc, 2)));
+  total = total + 1; pass = pass + eq_num("broadcast_recv_second", v_bc2, 30);
+  dhoro v_lag: songkhya = scenario("broadcast_lagged", tokio_broadcast_lagged(bc, 0));
+  total = total + 1; pass = pass + eq_num("broadcast_lagged", v_lag, 1);
+  total = total + 1; pass = pass + eq_num("broadcast_len_capped", tokio_broadcast_len(bc), 2);
+  // RwLock writers serialize; readers share
+  dhoro rw: songkhya = tokio_rwlock_new(40);
+  dhoro v_rw: songkhya = scenario("rwlock_counter", tokio_block_on(rwlock_scenario(rw)));
+  total = total + 1; pass = pass + eq_num("rwlock_counter", v_rw, 42);
+  total = total + 1; pass = pass + eq_num("rwlock_try_read_1", tokio_rwlock_try_read(rw), 1);
+  total = total + 1; pass = pass + eq_num("rwlock_try_read_2", tokio_rwlock_try_read(rw), 1);
+  total = total + 1; pass = pass + eq_num("rwlock_readers_2", tokio_rwlock_readers(rw), 2);
+  total = total + 1; pass = pass + eq_num("rwlock_try_write_blocked", tokio_rwlock_try_write(rw), 0);
+  dhoro rw_u1: songkhya = tokio_rwlock_read_unlock(rw);
+  dhoro rw_u2: songkhya = tokio_rwlock_read_unlock(rw);
+  total = total + 1; pass = pass + eq_num("rwlock_try_write_free", tokio_rwlock_try_write(rw), 1);
+  dhoro rw_u3: songkhya = tokio_rwlock_write_unlock(rw, 42);
+  // Barrier: exactly one leader, all released
+  dhoro bar: songkhya = tokio_barrier_new(3);
+  dhoro v_bar: songkhya = scenario("barrier_sum", tokio_block_on(barrier_scenario(bar)));
+  total = total + 1; pass = pass + eq_num("barrier_sum", v_bar, 61);
+  // OnceCell set/get_or_init/wait
+  dhoro oc: songkhya = tokio_oncecell_new();
+  total = total + 1; pass = pass + eq_num("oncecell_unset", tokio_oncecell_is_set(oc), 0);
+  dhoro v_oc: songkhya = scenario("oncecell_get_or_init", tokio_oncecell_get_or_init(oc, 7));
+  total = total + 1; pass = pass + eq_num("oncecell_get_or_init", v_oc, 7);
+  total = total + 1; pass = pass + eq_num("oncecell_second_init_ignored", tokio_oncecell_get_or_init(oc, 9), 7);
+  total = total + 1; pass = pass + eq_num("oncecell_second_set", tokio_oncecell_set(oc, 9), 0);
+  dhoro v_ocw: songkhya = scenario("oncecell_wait", tokio_block_on(tokio_oncecell_wait(oc)));
+  total = total + 1; pass = pass + eq_num("oncecell_wait", v_ocw, 7);
+  // LocalSet spawn + run_until
+  dhoro ls: LocalSet = tokio_localset_new();
+  dhoro v_ls: songkhya = scenario("localset_spawn", tokio_block_on_task(tokio_localset_spawn(&ls, add_later(10))));
+  total = total + 1; pass = pass + eq_num("localset_spawn", v_ls, 22);
+  total = total + 1; pass = pass + eq_num("localset_run_until", tokio_localset_run_until(&ls, tokio_ready(5)), 5);
+  // metrics-lite counted spawn/block_on
+  dhoro mt: songkhya = tokio_metrics_new();
+  dhoro mt_task: KajDol<songkhya> = tokio_metrics_spawn(mt, add_later(1));
+  total = total + 1; pass = pass + eq_num("metrics_alive_1", tokio_metrics_alive(mt), 1);
+  dhoro v_mt: songkhya = scenario("metrics_block_on", tokio_metrics_block_on_task(mt, mt_task));
+  total = total + 1; pass = pass + eq_num("metrics_block_on", v_mt, 4);
+  total = total + 1; pass = pass + eq_num("metrics_alive_0", tokio_metrics_alive(mt), 0);
+  total = total + 1; pass = pass + eq_num("metrics_completed_1", tokio_metrics_completed(mt), 1);
+  // Step 2 aliases
+  dhoro oc2: songkhya = tokio_oncecell_notun();
+  total = total + 1; pass = pass + eq_num("step2_banglish_alias", tokio_oncecell_bosao(oc2, 3), 1);
+  dhoro oc3: songkhya = টোকিও_ওয়ান্সসেল_নতুন();
+  total = total + 1; pass = pass + eq_num("step2_bangla_alias", টোকিও_ওয়ান্সসেল_বসাও(oc3, 4), 1);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);
