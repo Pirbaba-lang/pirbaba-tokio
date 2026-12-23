@@ -10,4 +10,4 @@ name = "tokio-oracle"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "=1.55.0", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "macros", "net", "fs", "io-util", "process", "signal"] }
+tokio = { version = "=1.55.0", default-features = false, features = ["rt", "rt-multi-thread", "time", "sync", "macros", "net", "fs", "io-util", "io-std", "process", "signal"] }
