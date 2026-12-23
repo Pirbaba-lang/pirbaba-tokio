@@ -32,6 +32,12 @@
   50-task mutex contention, all oracle-checked.
 - Step 8 verdict was CI run 51281231311 green,
   PASS 432/432, oracle 108 exact + 1 divergence.
+- Step 9 verdict: CI run 51282155278 green on
+  b11e26b, PASS 509/509, run_tests 7/7, oracle 118
+  exact + 1 divergence, bench checksums exact 6/6
+  (measured table in docs/BENCH.md: yield 1.45x,
+  poll-sleep-bound mpsc/TCP far slower, tcp_echo_buf
+  8110 ms vs 1 ms — design cost, not hidden).
 
 ## 0.8.0 — Step 8: IPv6 DNS/TcpSocket v6 + fs permissions/metadata + start_paused + downgrade/read_line (2026-12-23)
 

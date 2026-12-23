@@ -35,9 +35,10 @@ Step 7 verdict: CI run 51279632922 green on 4e289b3,
 cases PASS 359/359, oracle 96 exact + 1 divergence.
 Step 8 verdict: CI run 51281231311 green on 48f0e5c,
 cases PASS 432/432, oracle 108 exact + 1 divergence.
-Step 9: bench workloads run on both sides in CI with
-checksums asserted (docs/BENCH.md); stress scenarios
-oracle-checked. Verdict recorded after CI.
+Step 9 verdict: CI run 51282155278 green on b11e26b,
+cases PASS 509/509, run_tests 7/7, oracle 118 exact
++ 1 divergence (119 scenarios), bench checksums
+exact 6/6 (docs/BENCH.md measured table).
 
 ## HAVE (16)
 

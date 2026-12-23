@@ -34,6 +34,27 @@ Workloads:
 
 ## Measured (CI)
 
-Numbers are filled in from the Step 9 CI bench job
-log after it runs; until then this section is
-intentionally empty rather than estimated.
+Step 9 run: CI 51282155278 on b11e26b, Pirbaba
+0.13.1 vs Tokio 1.55.0, checksums exact on all 6
+workloads.
+
+| bench | ops | pirbaba ms | tokio ms | ratio pirbaba/tokio |
+|---|---:|---:|---:|---:|
+| spawn_yield | 2000 | 96 | 1 | 96.00x |
+| yield_loop | 20000 | 16 | 11 | 1.45x |
+| mpsc_throughput | 20000 | 430 | 1 | 430.00x |
+| tcp_echo_byte | 300 | 325 | 4 | 81.25x |
+| tcp_echo_buf | 6400 | 8110 | 1 | 8110.00x |
+| timer_sleep1 | 50 | 53 | 103 | 0.51x |
+
+Reading, honestly: yield_loop is near Tokio (1.45x);
+timer_sleep1 is Tokio's ~2 ms sleep granularity vs
+Pirbaba's ~1 ms, not a speed win. Everything that
+waits is poll-sleep bound (TK2): mpsc and TCP echo
+pay ~1 ms per wait cycle where Tokio parks, and
+tcp_echo_buf is the worst case — the buffer layer is
+byte-at-a-time (TK7/TK13), so 6,400 bytes pay
+thousands of 1 ms poll cycles (8.1 s). These ratios
+measure the current design's waiting shape, not a
+general perf claim; a waker API (TK2) and a real
+buffer io path are the fixes that would move them.
