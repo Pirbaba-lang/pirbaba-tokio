@@ -539,8 +539,8 @@ ekshathe kaj tokio_sleep_until(deadline_ms: songkhya) -> songkhya {
   ferot deadline_ms;
 }
 kaj tokio_timeout_at(deadline_ms: songkhya, fut: Bhabishyat<songkhya>) -> Bhabishyat<songkhya> {
-  dhoro remaining: songkhya = deadline_ms - tokio_instant_now_ms();
-  jodi remaining <= 0 { ferot bachai2(tk_timeout_arm(0), fut); }
+  dhoro bodlano remaining: songkhya = deadline_ms - tokio_instant_now_ms();
+  jodi remaining < 0 { remaining = 0; }
   ferot bachai2(fut, tk_timeout_arm(remaining));
 }
 
