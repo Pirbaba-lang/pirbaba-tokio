@@ -33,7 +33,7 @@ Tokio-shaped facade over it:
 - English API names with Banglish + Bangla aliases
   (1:1:1), values carried are `songkhya` (i64) only
 
-Waiting is cooperative poll-yield: Pirbaba 0.13.1 has no
+Waiting is cooperative poll-sleep (1 ms): Pirbaba 0.13.1 has no
 user-visible poll/waker API (TK2), so a waiting task
 re-checks its cell after each yield instead of parking
 like Tokio. Observable results are checked against real

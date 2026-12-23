@@ -14,8 +14,8 @@ CASES="${CASES:-tests/cases/tokio-cases}"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-"$CASES" > "$TMP/pirbaba.out"
-"$ORACLE" > "$TMP/oracle.out"
+timeout 60 "$CASES" > "$TMP/pirbaba.out"
+timeout 60 "$ORACLE" > "$TMP/oracle.out"
 grep '^SCENARIO ' "$TMP/pirbaba.out" > "$TMP/pirbaba.scenarios"
 grep '^SCENARIO ' "$TMP/oracle.out" > "$TMP/oracle.scenarios"
 echo "pirbaba scenarios: $(wc -l < "$TMP/pirbaba.scenarios")"

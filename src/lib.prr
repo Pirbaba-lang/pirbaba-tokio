@@ -27,10 +27,10 @@
 // pirbaba-syn pattern. Values carried are songkhya (i64)
 // only in Step 1 — no generics over payload (TK1).
 //
-// Waiting is cooperative poll-yield: there is no
+// Waiting is cooperative poll-sleep (1 ms): there is no
 // user-visible poll/waker API in Pirbaba 0.13.1 (TK2),
-// so a waiting task re-checks its cell after each
-// chharo() instead of parking like Tokio. Observable
+// so a waiting task re-checks its cell after each 1 ms sleep instead of
+// yielding, because a yield loop can starve the very task being waited on; neither parks like Tokio. Observable
 // results match; wakeup cost does not.
 //
 // Lean std imports only (clap CL36 method-cap budget).
@@ -239,7 +239,7 @@ ekshathe kaj tokio_oneshot_recv(cell: songkhya) -> songkhya {
   jotokkhon sotto {
     jodi tk_w(cell, 0) == TOKIO_SENT { ferot tk_w(cell, 1); }
     jodi tk_w(cell, 0) == TOKIO_CLOSED { ferot -1; }
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot -1;
 }
@@ -295,7 +295,7 @@ ekshathe kaj tokio_mpsc_send(cell: songkhya, v: songkhya) -> songkhya {
     dhoro r: songkhya = tokio_mpsc_try_send(cell, v);
     jodi r == 1 { ferot 1; }
     jodi r == 0 { ferot 0; }
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot 0;
 }
@@ -318,7 +318,7 @@ ekshathe kaj tokio_mpsc_recv(cell: songkhya) -> songkhya {
   jotokkhon sotto {
     jodi tk_w(cell, 3) > 0 { ferot tokio_mpsc_try_recv(cell); }
     jodi tk_w(cell, 5) == 1 { ferot -1; }
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot -1;
 }
@@ -355,7 +355,7 @@ ekshathe kaj tokio_notify_notified(cell: songkhya) -> songkhya {
   dhoro gen: songkhya = tk_w(cell, 1);
   jotokkhon tk_w(cell, 4) <= ticket {
     jodi tk_w(cell, 1) != gen { ferot tk_notify_leave(cell); }
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot tk_notify_leave(cell);
 }
@@ -389,7 +389,7 @@ kaj tokio_mutex_unlock(cell: songkhya, v: songkhya) -> songkhya {
 }
 ekshathe kaj tokio_mutex_lock(cell: songkhya) -> songkhya {
   jotokkhon tokio_mutex_try_lock(cell) == 0 {
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot tk_w(cell, 1);
 }
@@ -420,7 +420,7 @@ ekshathe kaj tokio_semaphore_acquire(cell: songkhya) -> songkhya {
   jotokkhon sotto {
     jodi tk_w(cell, 1) == 1 { ferot 0; }
     jodi tokio_semaphore_try_acquire(cell) == 1 { ferot 1; }
-    dhoro z: songkhya = opekkha chharo();
+    dhoro z: songkhya = opekkha ghumo(1);
   }
   ferot 0;
 }

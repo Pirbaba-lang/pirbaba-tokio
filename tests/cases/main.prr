@@ -70,11 +70,16 @@ ekshathe kaj notify_waiter(cell: songkhya, v: songkhya) -> songkhya {
   dhoro z: songkhya = opekkha tokio_notify_notified(cell);
   ferot v;
 }
+ekshathe kaj wait_notify_waiters(cell: songkhya, n: songkhya) -> songkhya {
+  jotokkhon tokio_notify_waiters(cell) < n {
+    dhoro z: songkhya = opekkha tokio_sleep(1);
+  }
+  ferot tokio_notify_waiters(cell);
+}
 ekshathe kaj notify_waiters_scenario(cell: songkhya) -> songkhya {
   dhoro t1: KajDol<songkhya> = tokio_spawn(notify_waiter(cell, 10));
   dhoro t2: KajDol<songkhya> = tokio_spawn(notify_waiter(cell, 20));
-  dhoro y1: songkhya = opekkha tokio_yield_now();
-  dhoro y2: songkhya = opekkha tokio_yield_now();
+  dhoro y1: songkhya = opekkha wait_notify_waiters(cell, 2);
   dhoro w: songkhya = tokio_notify_waiters_wake(cell);
   dhoro a: songkhya = opekkha t1;
   dhoro b: songkhya = opekkha t2;
@@ -87,8 +92,7 @@ ekshathe kaj notify_one_waiter(nt: songkhya, cell: songkhya, v: songkhya) -> son
 ekshathe kaj notify_one_fifo_scenario(nt: songkhya, cell: songkhya) -> songkhya {
   dhoro t1: KajDol<songkhya> = tokio_spawn(notify_one_waiter(nt, cell, 10));
   dhoro t2: KajDol<songkhya> = tokio_spawn(notify_one_waiter(nt, cell, 20));
-  dhoro y1: songkhya = opekkha tokio_yield_now();
-  dhoro y2: songkhya = opekkha tokio_yield_now();
+  dhoro y1: songkhya = opekkha wait_notify_waiters(nt, 2);
   dhoro w1: songkhya = tokio_notify_one(nt);
   dhoro a: songkhya = opekkha tokio_mpsc_recv(cell);
   dhoro w2: songkhya = tokio_notify_one(nt);

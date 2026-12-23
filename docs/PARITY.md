@@ -33,11 +33,11 @@ present with named divergences; MISSING = not present.
 | timeout | `-1` sentinel means elapsed *or* future returned -1 — TK4 |
 | oneshot | i64 only; send returns code not value-in-Err; closed recv = -1 sentinel; multiple receivers not prevented |
 | mpsc bounded | i64 only; bare cell handle, no Sender/Receiver split types; recv -1 sentinel; no `reserve`/permits, no unbounded |
-| Notify | permit/FIFO notify_one/notify_waiters present; poll-yield waiting (TK2), no `Notified` future type, no enable/pin registration |
+| Notify | permit/FIFO notify_one/notify_waiters present; poll-sleep (1 ms) waiting (TK2), no `Notified` future type, no enable/pin registration |
 | Mutex | i64 value only; explicit unlock, no RAII guard (TK3); fairness not guaranteed; no `into_inner`/`get_mut` |
 | Semaphore | acquire/try/release/close; no permits RAII, no acquire_many, fairness not guaranteed |
 | task values | scalar (i64) only everywhere; no generic payload (TK1) |
-| waiting/wakeup | poll-yield, no parking/waker (TK2); wakeup cost differs |
+| waiting/wakeup | poll-sleep (1 ms), no parking/waker (TK2); wakeup cost differs |
 
 ## MISSING (12 areas, non-exhaustive)
 

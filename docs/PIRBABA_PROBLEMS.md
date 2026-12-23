@@ -54,7 +54,7 @@ private, move-only), or bless a JoinHandle-shaped
 builtin; generic async fn / non-scalar T would unlock
 typed channels.
 
-### TK2 — No user-visible poll/waker API; sync waiting must poll-yield
+### TK2 — No user-visible poll/waker API; sync waiting must poll-sleep (1 ms)
 
 Severity: high (semantics + cost).
 
@@ -73,10 +73,15 @@ ekshathe kaj wait_cell(cell: songkhya) -> songkhya {
 Expected: a park/wake primitive (or poll fn with waker).
 Actual: only yield/sleep/select/task-completion wake a
 task, so oneshot/mpsc/Notify/Mutex/Semaphore waits are
-`jotokkhon ... { opekkha chharo(); }` poll-yield loops.
+`jotokkhon ... { opekkha ghumo(1); }` poll-sleep loops.
+(A yield loop was tried first: Step 1 CI run 51269688840
+hung in run_tests and was cancelled — a yielding waiter
+can starve the task it waits on; 1 ms sleep waits let
+the executor advance. Scheduling fairness of yield is
+part of this ask.)
 Observable results match the oracle; wakeup cost and
 fairness do not, and a busy cell spins the executor.
-Workaround: poll-yield cells (FIFO ticket for Notify).
+Workaround: poll-sleep (1 ms) cells (FIFO ticket for Notify).
 Ask: expose waker registration (e.g. `park(cell)` /
 `wake(cell)` builtins) or a user poll API.
 

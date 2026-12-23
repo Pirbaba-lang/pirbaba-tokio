@@ -24,7 +24,7 @@ done
 
 check() {
   name=$1; want=$2; out_sub=$3; shift 3
-  set +e; "$@" >"$TMP/out" 2>"$TMP/err"; rc=$?; set -e
+  set +e; timeout 60 "$@" >"$TMP/out" 2>"$TMP/err"; rc=$?; set -e
   ok=1
   [ "$rc" = "$want" ] || ok=0
   if [ "$out_sub" != "-" ]; then grep -qF -- "$out_sub" "$TMP/out" || ok=0; fi

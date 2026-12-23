@@ -6,6 +6,7 @@ on:
 jobs:
   pirbaba-tokio:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Pirbaba 0.13.1 (released pin)
@@ -38,6 +39,7 @@ jobs:
           PIRBABA="$PIRBABA_BIN" PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_tests.sh
   differential:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Pirbaba 0.13.1 (released pin)
