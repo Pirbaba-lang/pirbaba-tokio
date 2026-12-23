@@ -279,3 +279,15 @@ cap is 3). Workaround: async core takes packed IPv4
 + port (2 params), 5-arg form is a sync wrapper
 returning the future. Creator ask: state the true
 async param cap in LANGUAGE.md / diagnostic.
+
+Update 3 (confirmed): packed-IP connect cleared the
+lib (demo+consumer built, CI run 51273216362), and
+the same error then fired on the cases' only 4-param
+async fn. Root cause: async fn param cap is 3 in
+released 0.13.1, despite LANGUAGE.md stating <= 6.
+Minimal repro: any `ekshathe kaj f(a,b,c,d)` — generic
+closure/async diagnostic, spliced-source location.
+Workaround: async cores take <= 3 params (pack args),
+wider forms are sync wrappers returning the future.
+Bangla async aliases restored (67 async fns in the
+module build fine — no count cap at that size).

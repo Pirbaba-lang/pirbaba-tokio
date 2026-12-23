@@ -1305,9 +1305,33 @@ ekshathe kaj tokio_fs_bait_poro(cell: songkhya) -> songkhya {
   ferot opekkha tokio_fs_read_byte(cell);
 }
 
-// ---- Step 3 Bangla aliases (sync ops; async Bangla
-// aliases omitted in Step 3 — TK8 async-form limit) ----
+// ---- Step 3 Bangla aliases (1:1:1; connect is a sync
+// wrapper returning the future — TK8 param cap) ----
 কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন() -> সংখ্যা { ফেরত tokio_mpsc_unbounded_new(); }
 কাজ টোকিও_টিসিপি_বাঁধো(port: সংখ্যা) -> সংখ্যা { ফেরত tokio_tcp_bind(port); }
 কাজ টোকিও_এফএস_বানাও(path: &লেখা) -> সংখ্যা { ফেরত tokio_fs_create(path); }
 কাজ টোকিও_এফএস_খোলো(path: &লেখা) -> সংখ্যা { ফেরত tokio_fs_open(path); }
+একসাথে কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(cell: সংখ্যা, v: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_mpsc_unbounded_send(cell, v);
+}
+একসাথে কাজ টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_mpsc_unbounded_recv(cell);
+}
+একসাথে কাজ টোকিও_টিসিপি_গ্রহণ(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_tcp_accept(cell);
+}
+কাজ টোকিও_টিসিপি_যোগ(a: সংখ্যা, b: সংখ্যা, c: সংখ্যা, d: সংখ্যা, port: সংখ্যা) -> ভবিষ্যৎ<সংখ্যা> {
+  ফেরত tokio_tcp_connect(a, b, c, d, port);
+}
+একসাথে কাজ টোকিও_টিসিপি_বাইট_পড়ো(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_tcp_read_byte(cell);
+}
+একসাথে কাজ টোকিও_টিসিপি_বাইট_লেখো(cell: সংখ্যা, b: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_tcp_write_byte(cell, b);
+}
+একসাথে কাজ টোকিও_এফএস_বাইট_লেখো(cell: সংখ্যা, b: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_fs_write_byte(cell, b);
+}
+একসাথে কাজ টোকিও_এফএস_বাইট_পড়ো(cell: সংখ্যা) -> সংখ্যা {
+  ফেরত অপেক্ষা tokio_fs_read_byte(cell);
+}

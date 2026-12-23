@@ -203,18 +203,18 @@ ekshathe kaj tcp_echo_server(listener: songkhya) -> songkhya {
   dhoro c: songkhya = tokio_tcp_stream_close(stream);
   ferot (a + b) * 10 + (e + 1);
 }
-ekshathe kaj tcp_echo_client(listener: songkhya, port: songkhya, wb_cell: songkhya, packed_cell: songkhya) -> songkhya {
+ekshathe kaj tcp_echo_client(listener: songkhya, port: songkhya, cell: songkhya) -> songkhya {
   dhoro server: KajDol<songkhya> = tokio_spawn(tcp_echo_server(listener));
   dhoro stream: songkhya = opekkha tokio_tcp_connect(127, 0, 0, 1, port);
   dhoro wb: songkhya = tokio_tcp_try_read_byte(stream);
-  dhoro sent: songkhya = tokio_oneshot_send(wb_cell, wb);
+  dhoro sent: songkhya = tokio_mpsc_try_send(cell, wb);
   dhoro w1: songkhya = opekkha tokio_tcp_write_byte(stream, 30);
   dhoro w2: songkhya = opekkha tokio_tcp_write_byte(stream, 12);
   dhoro v: songkhya = opekkha tokio_tcp_read_byte(stream);
   dhoro sh: songkhya = tokio_tcp_shutdown_write(stream);
   dhoro packed: songkhya = opekkha server;
   dhoro c: songkhya = tokio_tcp_stream_close(stream);
-  dhoro sent2: songkhya = tokio_oneshot_send(packed_cell, packed);
+  dhoro sent2: songkhya = tokio_mpsc_try_send(cell, packed);
   ferot v;
 }
 ekshathe kaj fs_roundtrip() -> songkhya {
@@ -559,13 +559,12 @@ kaj mul() -> songkhya {
   dhoro bodlano port_ok: songkhya = 0;
   jodi tokio_tcp_local_port(listener) > 0 { port_ok = 1; }
   total = total + 1; pass = pass + eq_num("tcp_local_port_ephemeral", port_ok, 1);
-  dhoro wb_cell: songkhya = tokio_oneshot_new();
-  dhoro packed_cell: songkhya = tokio_oneshot_new();
-  dhoro v_echo: songkhya = scenario("tcp_echo_sum", tokio_block_on(tcp_echo_client(listener, tokio_tcp_local_port(listener), wb_cell, packed_cell)));
+  dhoro echo_cell: songkhya = tokio_mpsc_new(4);
+  dhoro v_echo: songkhya = scenario("tcp_echo_sum", tokio_block_on(tcp_echo_client(listener, tokio_tcp_local_port(listener), echo_cell)));
   total = total + 1; pass = pass + eq_num("tcp_echo_sum", v_echo, 42);
-  dhoro v_wb: songkhya = scenario("tcp_try_read_wouldblock", tokio_block_on(tokio_oneshot_recv(wb_cell)));
+  dhoro v_wb: songkhya = scenario("tcp_try_read_wouldblock", tokio_block_on(tokio_mpsc_recv(echo_cell)));
   total = total + 1; pass = pass + eq_num("tcp_try_read_wouldblock", v_wb, -2);
-  total = total + 1; pass = pass + eq_num("tcp_server_eof_packed", tokio_block_on(tokio_oneshot_recv(packed_cell)), 420);
+  total = total + 1; pass = pass + eq_num("tcp_server_eof_packed", tokio_block_on(tokio_mpsc_recv(echo_cell)), 420);
   dhoro listener_close: songkhya = tokio_tcp_listener_close(listener);
   // fs roundtrip + size/seek
   dhoro v_fs: songkhya = scenario("fs_roundtrip_sum", tokio_block_on(fs_roundtrip()));
@@ -583,8 +582,8 @@ kaj mul() -> songkhya {
   dhoro ub3_s: songkhya = tokio_block_on(tokio_mpsc_unbounded_pathao(ub3, 9));
   total = total + 1; pass = pass + eq_num("step3_banglish_alias", tokio_block_on(tokio_mpsc_unbounded_pao(ub3)), 9);
   dhoro ub4: songkhya = টোকিও_এমপিএসসি_আনবাউন্ডেড_নতুন();
-  dhoro ub4_s: songkhya = tokio_mpsc_unbounded_try_send(ub4, 8);
-  total = total + 1; pass = pass + eq_num("step3_bangla_alias", tokio_mpsc_unbounded_try_recv(ub4), 8);
+  dhoro ub4_s: songkhya = টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাঠাও(ub4, 8));
+  total = total + 1; pass = pass + eq_num("step3_bangla_alias", টোকিও_চালিয়ে_দাও(টোকিও_এমপিএসসি_আনবাউন্ডেড_পাও(ub4)), 8);
 
   dhoro p1: songkhya = chhapao("PASS ");
   dhoro p2: songkhya = songkhya_chhapao(pass);
